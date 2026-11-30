@@ -1,3 +1,1 @@
-Tugas Mobile Game Dev
-
-This .md to create init commit
+Tugas Mobile Game Dev Semester 5
