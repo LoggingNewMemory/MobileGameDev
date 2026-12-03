@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Email
@@ -61,6 +62,10 @@ fun LoginPage(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
         } catch (_: Exception) {
             null
         }
+    }
+    val canBiometricLogin = remember {
+        BiometricAuthHelper.isBiometricAvailable(context) &&
+            BiometricAuthHelper.hasSavedCredentials(context)
     }
 
     val googleSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -110,6 +115,9 @@ fun LoginPage(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                     .addOnCompleteListener { task ->
                         isLoading = false
                         if (task.isSuccessful) {
+                            if (BiometricAuthHelper.isBiometricEnabled(context)) {
+                                BiometricAuthHelper.saveEncryptedCredentials(context, email, password)
+                            }
                             errorMessage = "Signed in successfully!"
                             onLoginSuccess()
                         } else {
@@ -241,6 +249,47 @@ fun LoginPage(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            if (canBiometricLogin) {
+                OutlinedButton(
+                    onClick = {
+                        BiometricAuthHelper.authenticate(
+                            context = context,
+                            title = "Fingerprint Login",
+                            subtitle = "Sign in to ${BiometricAuthHelper.savedEmail(context) ?: "DojoPulse"}",
+                            onSuccess = {
+                                val creds = BiometricAuthHelper.getDecryptedCredentials(context)
+                                if (creds == null || auth == null) {
+                                    errorMessage = "Saved biometric credentials unavailable. Please sign in with password."
+                                    return@authenticate
+                                }
+                                isLoading = true
+                                auth.signInWithEmailAndPassword(creds.first, creds.second)
+                                    .addOnCompleteListener { task ->
+                                        isLoading = false
+                                        if (task.isSuccessful) {
+                                            onLoginSuccess()
+                                        } else {
+                                            errorMessage = task.exception?.message ?: "Biometric sign-in failed"
+                                        }
+                                    }
+                            },
+                            onError = { err -> errorMessage = err }
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Dojo.Red.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Dojo.Surface, contentColor = Dojo.Text),
+                    enabled = !isLoading
+                ) {
+                    Icon(Icons.Default.Fingerprint, contentDescription = null, tint = Dojo.Red, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("Login With Fingerprint", color = Dojo.Text, fontSize = 12.sp, fontFamily = Dojo.Mono)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             OutlinedButton(
                 onClick = { onGoogle() },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -276,7 +325,25 @@ fun LoginPage(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MonoLabel("Forgot Password?", size = 10)
+                MonoLabel(
+                    "Forgot Password?",
+                    size = 10,
+                    modifier = Modifier.clickable {
+                        if (email.isBlank()) {
+                            errorMessage = "Enter your email above to reset password."
+                        } else if (auth != null) {
+                            isLoading = true
+                            auth.sendPasswordResetEmail(email.trim()).addOnCompleteListener { task ->
+                                isLoading = false
+                                errorMessage = if (task.isSuccessful) {
+                                    "Password reset email sent to ${email.trim()}"
+                                } else {
+                                    task.exception?.localizedMessage ?: "Failed to send reset email."
+                                }
+                            }
+                        }
+                    }
+                )
                 Row {
                     MonoLabel("No account? ", size = 10)
                     MonoLabel(

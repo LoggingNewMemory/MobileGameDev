@@ -54,8 +54,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import amba.dojo.pulse.ui.theme.DojoBottomBar
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -140,6 +142,8 @@ fun ProfileScreen(
     val weeklyStats   = remember(sessions) { TrainingRepository.weeklyStats() }
     var tabAktif      by remember { mutableStateOf(true) }
     var showEdit      by remember { mutableStateOf(false) }
+    var showSecurity  by remember { mutableStateOf(false) }
+    var biometricEnabled by remember { mutableStateOf(BiometricAuthHelper.isBiometricEnabled(context)) }
     var toast         by remember { mutableStateOf<String?>(null) }
     var catalogScrollY by remember { mutableIntStateOf(0) }
 
@@ -228,7 +232,9 @@ fun ProfileScreen(
                         toast = "Code $code copied to clipboard!"
                     }
 
-                    PfSettingsSection()
+                    PfSettingsSection(biometricEnabled = biometricEnabled) {
+                        showSecurity = true
+                    }
 
                     PfLogoutSection {
                         auth.signOut()
@@ -280,6 +286,16 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showSecurity) {
+        PfSecurityDialog(
+            auth = auth,
+            biometricEnabled = biometricEnabled,
+            onBiometricChanged = { enabled -> biometricEnabled = enabled },
+            onToast = { msg -> toast = msg },
+            onDismiss = { showSecurity = false }
+        )
     }
 
     if (showEdit) {
@@ -430,16 +446,6 @@ private fun PfIdentityCard(
                             )
                         }
                     }
-                    // Emerald online status dot
-                    Box(
-                        Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(BgCard)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldGreen)
-                    )
                 }
 
                 Column(Modifier.weight(1f)) {
@@ -680,14 +686,29 @@ private fun PfPointsCard(
             HorizontalDivider(color = Color(0xFF232029))
             Spacer(Modifier.height(10.dp))
 
-            // Segmented Cadence Meter for Tier Progress (Matching code_2.html)
+            // Segmented Cadence Meter for Tier Progress
+            val (tierName, tierGoalLabel, tierProgress) = remember(points) {
+                when {
+                    points < 1_000 -> Triple(
+                        "Rookie Tier",
+                        "${"%,d".format(1_000 - points)} DP to Striker Belt",
+                        (points / 1_000f).coerceIn(0f, 1f)
+                    )
+                    points < 3_000 -> Triple(
+                        "VIP Striker Tier",
+                        "${"%,d".format(3_000 - points)} DP to Master Belt",
+                        ((points - 1_000) / 2_000f).coerceIn(0f, 1f)
+                    )
+                    else -> Triple("Master Belt Tier", "Master Belt Unlocked", 1f)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "VIP Striker Tier",
+                    tierName,
                     color = TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
@@ -695,7 +716,7 @@ private fun PfPointsCard(
                     softWrap = false
                 )
                 Text(
-                    "550 DP to Master Belt",
+                    tierGoalLabel,
                     color = AccentCoral,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -713,20 +734,25 @@ private fun PfPointsCard(
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    Modifier
-                        .weight(5f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(AccentRed)
-                )
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(Color(0xFF35252B))
-                )
+                if (tierProgress > 0.01f) {
+                    Box(
+                        Modifier
+                            .weight(tierProgress)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(AccentRed)
+                    )
+                }
+                val remaining = 1f - tierProgress
+                if (remaining > 0.01f) {
+                    Box(
+                        Modifier
+                            .weight(remaining)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Color(0xFF35252B))
+                    )
+                }
             }
         }
     }
@@ -1143,7 +1169,10 @@ private fun PfVoucherUsed() {
 // ─── 5. Pengaturan Akun & Sensor ─────────────────────────────────────────────
 
 @Composable
-private fun PfSettingsSection() {
+private fun PfSettingsSection(
+    biometricEnabled: Boolean,
+    onOpenSecurity: () -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "ACCOUNT & SENSOR SETTINGS",
@@ -1155,12 +1184,14 @@ private fun PfSettingsSection() {
             softWrap = false
         )
         PfSettingsRow(
-            Icons.Default.Lock,
-            Color(0xFF171B26),
-            Color(0xFF1F2D42),
-            SkyBlue,
-            "Change Password & Biometrics",
-            "Update password and account security"
+            icon = Icons.Default.Lock,
+            iconBg = Color(0xFF171B26),
+            iconBorder = Color(0xFF1F2D42),
+            iconTint = SkyBlue,
+            title = "Change Password & Biometrics",
+            subtitle = "Update password and fingerprint login",
+            badge = if (biometricEnabled) "BIOMETRIC ON" else null,
+            onClick = onOpenSecurity
         )
     }
 }
@@ -1173,14 +1204,15 @@ private fun PfSettingsRow(
     iconTint: Color,
     title: String,
     subtitle: String,
-    badge: String? = null
+    badge: String? = null,
+    onClick: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(BgCard, RoundedCornerShape(12.dp))
             .border(1.dp, Color(0xFF202028), RoundedCornerShape(12.dp))
-            .clickable { }
+            .clickable { onClick() }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1521,4 +1553,330 @@ fun cropSquareBitmap(source: Bitmap, scale: Float, offsetX: Float, offsetY: Floa
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     canvas.drawBitmap(source, matrix, paint)
     return result
+}
+
+
+// ─── 8. Change Password & Biometrics Dialog ──────────────────────────────────
+
+@Composable
+private fun PfSecurityDialog(
+    auth: FirebaseAuth,
+    biometricEnabled: Boolean,
+    onBiometricChanged: (Boolean) -> Unit,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val user = auth.currentUser
+    val userEmail = user?.email
+    val hasPasswordProvider = remember(user) {
+        user?.providerData?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
+    }
+    val biometricAvailable = remember { BiometricAuthHelper.isBiometricAvailable(context) }
+
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var isUpdating by remember { mutableStateOf(false) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    var isSuccess by remember { mutableStateOf(false) }
+
+    // Optional password prompt when enabling fingerprint login for logged-out sign-in
+    var showBioPasswordPrompt by remember { mutableStateOf(false) }
+    var bioPassword by remember { mutableStateOf("") }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = BgDeep,
+        unfocusedContainerColor = BgDeep,
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary,
+        focusedBorderColor = AccentCoral,
+        unfocusedBorderColor = BgCardBorder,
+        cursorColor = AccentCoral
+    )
+
+    Dialog(onDismissRequest = { if (!isUpdating) onDismiss() }) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgCard, RoundedCornerShape(16.dp))
+                .border(1.dp, BgCardBorder, RoundedCornerShape(16.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Security & Biometrics",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(
+                    onClick = { if (!isUpdating) onDismiss() },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextMuted, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            // ── Fingerprint / Biometrics Toggle ──────────────────────────────
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgDeep, RoundedCornerShape(12.dp))
+                    .border(1.dp, BgCardBorder, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, tint = AccentCoral, modifier = Modifier.size(22.dp))
+                        Column {
+                            Text("Fingerprint Login", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (biometricAvailable) "Unlock & sign in with biometrics"
+                                else "Not available or not enrolled on device",
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = biometricEnabled,
+                        enabled = biometricAvailable && user != null && !isUpdating,
+                        onCheckedChange = { wantEnable ->
+                            if (!wantEnable) {
+                                BiometricAuthHelper.setBiometricEnabled(context, false)
+                                onBiometricChanged(false)
+                                showBioPasswordPrompt = false
+                                statusMsg = "Biometric login disabled."
+                                isSuccess = true
+                            } else {
+                                BiometricAuthHelper.authenticate(
+                                    context = context,
+                                    title = "Enable Fingerprint Login",
+                                    subtitle = "Confirm your fingerprint to enable biometric security",
+                                    onSuccess = {
+                                        BiometricAuthHelper.setBiometricEnabled(context, true)
+                                        onBiometricChanged(true)
+                                        if (hasPasswordProvider && !BiometricAuthHelper.hasSavedCredentials(context)) {
+                                            showBioPasswordPrompt = true
+                                        }
+                                        statusMsg = "Fingerprint login enabled!"
+                                        isSuccess = true
+                                    },
+                                    onError = { err ->
+                                        statusMsg = err
+                                        isSuccess = false
+                                    }
+                                )
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = BgDark,
+                            checkedTrackColor = AccentCoral
+                        )
+                    )
+                }
+
+                if (showBioPasswordPrompt && hasPasswordProvider && !userEmail.isNullOrBlank()) {
+                    HorizontalDivider(color = BgCardBorder)
+                    Text(
+                        "Enter your password once to save it encrypted in Android Keystore for one-tap fingerprint sign-in after logout:",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                    OutlinedTextField(
+                        value = bioPassword,
+                        onValueChange = { bioPassword = it },
+                        placeholder = { Text("Account password", color = TextDim, fontSize = 12.sp) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showBioPasswordPrompt = false },
+                            border = BorderStroke(1.dp, BgCardBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Skip", color = TextMuted, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (bioPassword.isBlank()) return@Button
+                                isUpdating = true
+                                val cred = EmailAuthProvider.getCredential(userEmail, bioPassword)
+                                user?.reauthenticate(cred)?.addOnCompleteListener { task ->
+                                    isUpdating = false
+                                    if (task.isSuccessful) {
+                                        BiometricAuthHelper.saveEncryptedCredentials(context, userEmail, bioPassword)
+                                        showBioPasswordPrompt = false
+                                        bioPassword = ""
+                                        statusMsg = "Fingerprint sign-in credentials saved securely."
+                                        isSuccess = true
+                                    } else {
+                                        statusMsg = task.exception?.localizedMessage ?: "Incorrect password."
+                                        isSuccess = false
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                            modifier = Modifier.weight(1f),
+                            enabled = !isUpdating
+                        ) {
+                            Text("Save", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = BgCardBorder)
+
+            // ── Change Password Section ──────────────────────────────────────
+            Text("Change Password", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+
+            if (user == null) {
+                Text(
+                    "You are currently browsing as a Guest. Sign in with an account to manage your password.",
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            } else if (!hasPasswordProvider || userEmail.isNullOrBlank()) {
+                Text(
+                    "Your account signs in with Google. Password changes are managed through your Google Account settings.",
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            } else {
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { currentPassword = it; statusMsg = null },
+                    label = { Text("Current Password", fontSize = 11.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it; statusMsg = null },
+                    label = { Text("New Password (min 6 chars)", fontSize = 11.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; statusMsg = null },
+                    label = { Text("Confirm New Password", fontSize = 11.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        when {
+                            currentPassword.isBlank() -> {
+                                statusMsg = "Please enter your current password."
+                                isSuccess = false
+                            }
+                            newPassword.length < 6 -> {
+                                statusMsg = "New password must be at least 6 characters."
+                                isSuccess = false
+                            }
+                            newPassword != confirmPassword -> {
+                                statusMsg = "New passwords do not match."
+                                isSuccess = false
+                            }
+                            else -> {
+                                isUpdating = true
+                                statusMsg = null
+                                val cred = EmailAuthProvider.getCredential(userEmail, currentPassword)
+                                user.reauthenticate(cred).addOnCompleteListener { reauthTask ->
+                                    if (!reauthTask.isSuccessful) {
+                                        isUpdating = false
+                                        statusMsg = reauthTask.exception?.localizedMessage ?: "Current password is incorrect."
+                                        isSuccess = false
+                                        return@addOnCompleteListener
+                                    }
+                                    user.updatePassword(newPassword).addOnCompleteListener { updateTask ->
+                                        isUpdating = false
+                                        if (updateTask.isSuccessful) {
+                                            if (BiometricAuthHelper.isBiometricEnabled(context)) {
+                                                BiometricAuthHelper.saveEncryptedCredentials(context, userEmail, newPassword)
+                                            }
+                                            currentPassword = ""
+                                            newPassword = ""
+                                            confirmPassword = ""
+                                            onToast("Password updated successfully!")
+                                            onDismiss()
+                                        } else {
+                                            statusMsg = updateTask.exception?.localizedMessage ?: "Failed to update password."
+                                            isSuccess = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                    enabled = !isUpdating
+                ) {
+                    if (isUpdating) {
+                        CircularProgressIndicator(color = BgDark, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Text("Update Password", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+
+                TextButton(
+                    onClick = {
+                        isUpdating = true
+                        auth.sendPasswordResetEmail(userEmail).addOnCompleteListener { task ->
+                            isUpdating = false
+                            if (task.isSuccessful) {
+                                statusMsg = "Password reset link sent to $userEmail."
+                                isSuccess = true
+                            } else {
+                                statusMsg = task.exception?.localizedMessage ?: "Failed to send reset email."
+                                isSuccess = false
+                            }
+                        }
+                    },
+                    enabled = !isUpdating,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("Send Password Reset Email Instead", color = AccentCoral, fontSize = 12.sp)
+                }
+            }
+
+            if (statusMsg != null) {
+                Text(
+                    text = statusMsg ?: "",
+                    color = if (isSuccess) EmeraldGreen else Color(0xFFF43F5E),
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
 }

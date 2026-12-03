@@ -3,23 +3,45 @@ package amba.dojo.pulse
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import amba.dojo.pulse.ui.theme.Dojo
 import amba.dojo.pulse.ui.theme.DojoPulseTheme
 import amba.dojo.pulse.ui.theme.ArenasScreen
 import com.google.firebase.auth.FirebaseAuth
@@ -30,7 +52,7 @@ import amba.dojo.pulse.market.QrisPaymentScreen
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     // Track training start time to compute duration
     private var trainingStartMs: Long = 0L
@@ -57,6 +79,74 @@ class MainActivity : ComponentActivity() {
                 // Determine starting destination
                 val auth = FirebaseAuth.getInstance()
                 val startDestination = if (auth.currentUser != null) "dashboard" else "login"
+                var biometricLocked by remember {
+                    mutableStateOf(
+                        auth.currentUser != null &&
+                            BiometricAuthHelper.isBiometricEnabled(this@MainActivity) &&
+                            BiometricAuthHelper.isBiometricAvailable(this@MainActivity)
+                    )
+                }
+                var bioError by remember { mutableStateOf<String?>(null) }
+
+                if (biometricLocked) {
+                    val triggerBiometric = {
+                        BiometricAuthHelper.authenticate(
+                            context = this@MainActivity,
+                            title = "Unlock DojoPulse",
+                            subtitle = "Verify your fingerprint to continue",
+                            onSuccess = { biometricLocked = false },
+                            onError = { err -> bioError = err }
+                        )
+                    }
+                    LaunchedEffect(Unit) { triggerBiometric() }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Dojo.Bg)
+                            .padding(28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Fingerprint,
+                                contentDescription = "Fingerprint",
+                                tint = Dojo.Red,
+                                modifier = Modifier.size(64.dp)
+                            )
+                            Text(
+                                "DOJO PULSE LOCKED",
+                                color = Dojo.Text,
+                                fontFamily = Dojo.Mono,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (bioError != null) {
+                                Text(bioError ?: "", color = Dojo.RedSoft, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = triggerBiometric,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Dojo.Red)
+                            ) {
+                                Text("Unlock with Fingerprint", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(
+                                onClick = {
+                                    auth.signOut()
+                                    biometricLocked = false
+                                }
+                            ) {
+                                Text("Sign in with Password Instead", color = Dojo.Muted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    return@DojoPulseTheme
+                }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
