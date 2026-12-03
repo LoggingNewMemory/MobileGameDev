@@ -1190,7 +1190,6 @@ private fun PfSettingsSection(
             iconTint = SkyBlue,
             title = "Change Password & Biometrics",
             subtitle = "Update password and fingerprint login",
-            badge = if (biometricEnabled) "BIOMETRIC ON" else null,
             onClick = onOpenSecurity
         )
     }
