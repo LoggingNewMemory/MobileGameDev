@@ -5,3 +5,8 @@ EXPORTED/
 Dataset/*
 !Dataset/*.py
 !Dataset/*.sh
+
+*.jks
+
+*.apk
+*.dm
