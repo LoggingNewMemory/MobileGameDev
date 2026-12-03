@@ -64,11 +64,18 @@ jobs:
             --out "$OUTPUT_APK" \
             "$UNSIGNED_APK"
 
+      - name: Get latest commit info
+        id: commit
+        run: |
+          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "msg=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
+
       - name: Upload to Nightly Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
           name: Nightly Build
           prerelease: false
-          generate_release_notes: true
+          generate_release_notes: false
+          body: "**Latest Commit**: [`${{ steps.commit.outputs.short_sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }}) — ${{ steps.commit.outputs.msg }}"
           files: AppSource/app/build/outputs/apk/release/DojoPulse-nightly.apk
