@@ -15,6 +15,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +40,12 @@ fun DashboardPage(
     val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
     val name = user?.displayName?.takeIf { it.isNotBlank() }?.substringBefore(' ')
         ?: user?.email?.substringBefore('@')
-        ?: "Alex"
+        ?: "Fighter"
+
+    val sessions by TrainingRepository.sessions.collectAsState()
+    val dailyGoal by TrainingRepository.dailyGoalPunches.collectAsState()
+    val stats = remember(sessions) { TrainingRepository.weeklyStats() }
+    val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
 
     Scaffold(
         containerColor = Dojo.Bg,
@@ -52,7 +60,7 @@ fun DashboardPage(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             HomeHeader(name)
-            ActivityOverviewCard()
+            ActivityOverviewCard(stats)
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader("Recommended for you", "View All") { onNavigate("latihan") }
@@ -76,7 +84,7 @@ fun DashboardPage(
                 }
             }
 
-            DailyTargetCard(punches = 6842, goal = 10000)
+            DailyTargetCard(punches = todayPunches, goal = dailyGoal)
 
             Button(
                 onClick = onStartTraining,
@@ -109,7 +117,10 @@ private fun HomeHeader(name: String) {
 }
 
 @Composable
-private fun ActivityOverviewCard() {
+private fun ActivityOverviewCard(stats: WeeklyStats) {
+    val accuracy = stats.avgFormScore.coerceIn(0, 100)
+    val calories = stats.totalStrikes * 3
+
     DojoCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -120,17 +131,17 @@ private fun ActivityOverviewCard() {
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ProgressRing(progress = 0.68f, size = 92.dp, stroke = 8.dp) {
+            ProgressRing(progress = accuracy / 100f, size = 92.dp, stroke = 8.dp) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("68%", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("$accuracy%", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     MonoLabel("ACCURACY", size = 7)
                 }
             }
             Spacer(Modifier.width(24.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OverviewRow("Sessions", "5/7")
-                OverviewRow("Calories", "1,950 / 2,400")
-                OverviewRow("Mat Time", "4h 25m")
+                OverviewRow("Sessions", "${stats.workoutsThisWeek}/7")
+                OverviewRow("Calories", "%,d / 2,400".format(calories))
+                OverviewRow("Mat Time", stats.matTimeLabel)
             }
         }
     }
@@ -192,7 +203,7 @@ private fun DailyTargetCard(punches: Int, goal: Int) {
             )
         }
         Spacer(Modifier.height(10.dp))
-        DojoProgressBar(punches.toFloat() / goal)
+        DojoProgressBar((punches.toFloat() / goal.coerceAtLeast(1)).coerceIn(0f, 1f))
     }
 }
 

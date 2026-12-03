@@ -2,32 +2,52 @@ package amba.dojo.pulse
 
 import android.content.Context
 import android.content.SharedPreferences
-import amba.dojo.pulse.vision.PunchType
+import android.util.Log
 import amba.dojo.pulse.vision.TrainingTelemetry
 import androidx.core.content.edit
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Data satu sesi latihan yang sudah selesai.
  */
 data class TrainingSession(
-    val timestampMs: Long,          // kapan sesi selesai
-    val totalStrikes: Int,          // total pukulan
-    val formScore: Int,             // 0-100
-    val durationSeconds: Int,       // durasi latihan (detik)
-    val peakVelocityMs: Float,      // kecepatan puncak m/s (dari telemetry)
+    val timestampMs: Long,             // kapan sesi selesai
+    val totalStrikes: Int,             // total pukulan
+    val formScore: Int,                // 0-100
+    val durationSeconds: Int,          // durasi latihan (detik)
+    val peakVelocityMs: Float,         // kecepatan puncak m/s (dari telemetry)
     val strikeCounts: Map<String, Int> // per-tipe pukulan
 ) {
     val dateLabel: String get() = SimpleDateFormat("dd MMM yyyy", Locale("id")).format(Date(timestampMs))
     val dayLabel: String  get() = SimpleDateFormat("EEE", Locale("id")).format(Date(timestampMs))
 }
+
+/**
+ * Voucher hasil penukaran Dojo Points milik user.
+ */
+data class UserVoucher(
+    val id: String,
+    val code: String,
+    val title: String,
+    val subtitle: String,
+    val expiry: String,
+    val used: Boolean = false,
+    val redeemedAtMs: Long = System.currentTimeMillis()
+)
 
 /**
  * Statistik agregat mingguan dihitung dari daftar sesi.
@@ -52,31 +72,200 @@ data class WeeklyStats(
 }
 
 /**
- * Singleton repository. Gunakan [init] sekali di Application/Activity onCreate.
+ * Singleton repository dengan cache lokal per-user (SharedPreferences)
+ * dan sinkronisasi real-time ke Cloud Firestore (`users/{uid}`).
  */
 object TrainingRepository {
 
+    private const val TAG          = "TrainingRepository"
     private const val PREFS_NAME   = "dojo_training_prefs"
-    private const val KEY_SESSIONS = "sessions_json"
-    private const val MAX_SESSIONS = 60      // simpan 60 sesi terakhir
+    private const val MAX_SESSIONS = 60
 
     private lateinit var prefs: SharedPreferences
+    private var initialized = false
+
+    private var currentUid: String? = null
+    private var userDocListener: ListenerRegistration? = null
+    private var sessionsListener: ListenerRegistration? = null
+    private var vouchersListener: ListenerRegistration? = null
+
+    private val auth: FirebaseAuth? by lazy {
+        try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
+    }
+    private val db: FirebaseFirestore? by lazy {
+        try { FirebaseFirestore.getInstance() } catch (_: Exception) { null }
+    }
 
     // ── Reactive state ───────────────────────────────────────────────────────
     private val _sessions = MutableStateFlow<List<TrainingSession>>(emptyList())
     val sessions: StateFlow<List<TrainingSession>> = _sessions.asStateFlow()
 
+    private val _points = MutableStateFlow(0)
+    val points: StateFlow<Int> = _points.asStateFlow()
+
+    private val _vouchers = MutableStateFlow<List<UserVoucher>>(emptyList())
+    val vouchers: StateFlow<List<UserVoucher>> = _vouchers.asStateFlow()
+
+    private val _dailyGoalPunches = MutableStateFlow(10_000)
+    val dailyGoalPunches: StateFlow<Int> = _dailyGoalPunches.asStateFlow()
+
     // ── Init ─────────────────────────────────────────────────────────────────
     fun init(context: Context) {
+        if (initialized) return
+        initialized = true
         prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        _sessions.value = loadAll()
+
+        // Bind current user immediately and react to sign-in / sign-out changes
+        bindUser(auth?.currentUser?.uid)
+        auth?.addAuthStateListener { firebaseAuth ->
+            val newUid = firebaseAuth.currentUser?.uid
+            if (newUid != currentUid) {
+                bindUser(newUid)
+            }
+        }
+    }
+
+    private fun bindUser(uid: String?) {
+        detachListeners()
+        currentUid = uid
+
+        if (uid == null) {
+            _sessions.value = emptyList()
+            _points.value = 0
+            _vouchers.value = emptyList()
+            _dailyGoalPunches.value = 10_000
+            return
+        }
+
+        // Load local offline cache first
+        _sessions.value = loadSessionsLocal(uid)
+        _points.value = prefs.getInt(keyPoints(uid), 0)
+        _vouchers.value = loadVouchersLocal(uid)
+        _dailyGoalPunches.value = prefs.getInt(keyGoal(uid), 10_000)
+
+        // Start Firestore real-time sync
+        attachListeners(uid)
+    }
+
+    private fun detachListeners() {
+        userDocListener?.remove()
+        userDocListener = null
+        sessionsListener?.remove()
+        sessionsListener = null
+        vouchersListener?.remove()
+        vouchersListener = null
+    }
+
+    private fun attachListeners(uid: String) {
+        val firestore = db ?: return
+        val userRef = firestore.collection("users").document(uid)
+
+        // Ensure user document exists without overwriting existing cloud points
+        userRef.get().addOnSuccessListener { snap ->
+            if (!snap.exists()) {
+                val initialData = hashMapOf(
+                    "points" to _points.value,
+                    "dailyGoalPunches" to _dailyGoalPunches.value,
+                    "updatedAtMs" to System.currentTimeMillis()
+                )
+                userRef.set(initialData, SetOptions.merge())
+            }
+        }.addOnFailureListener { e ->
+            Log.w(TAG, "Failed to check user doc: ${e.message}")
+        }
+
+        userDocListener = userRef.addSnapshotListener { snap, err ->
+            if (err != null) {
+                Log.w(TAG, "User doc listener error: ${err.message}")
+                return@addSnapshotListener
+            }
+            if (snap != null && snap.exists()) {
+                val cloudPoints = snap.getLong("points")?.toInt()
+                if (cloudPoints != null) {
+                    _points.value = cloudPoints
+                    prefs.edit { putInt(keyPoints(uid), cloudPoints) }
+                }
+                val cloudGoal = snap.getLong("dailyGoalPunches")?.toInt()
+                if (cloudGoal != null && cloudGoal > 0) {
+                    _dailyGoalPunches.value = cloudGoal
+                    prefs.edit { putInt(keyGoal(uid), cloudGoal) }
+                }
+            }
+        }
+
+        sessionsListener = userRef.collection("sessions")
+            .orderBy("timestampMs", Query.Direction.ASCENDING)
+            .limitToLast(MAX_SESSIONS.toLong())
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    Log.w(TAG, "Sessions listener error: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+
+                val cloudSessions = snap.documents.mapNotNull { doc ->
+                    val ts = doc.getLong("timestampMs") ?: return@mapNotNull null
+                    val strikes = doc.getLong("totalStrikes")?.toInt() ?: 0
+                    val fs = doc.getLong("formScore")?.toInt() ?: 0
+                    val dur = doc.getLong("durationSeconds")?.toInt() ?: 1
+                    val vel = doc.getDouble("peakVelocityMs")?.toFloat() ?: 0f
+                    @Suppress("UNCHECKED_CAST")
+                    val rawCounts = doc.get("strikeCounts") as? Map<String, Any?> ?: emptyMap()
+                    val counts = rawCounts.mapValues { (_, v) -> (v as? Number)?.toInt() ?: 0 }
+                    TrainingSession(
+                        timestampMs = ts,
+                        totalStrikes = strikes,
+                        formScore = fs,
+                        durationSeconds = dur,
+                        peakVelocityMs = vel,
+                        strikeCounts = counts
+                    )
+                }
+
+                // Merge any unsynced local sessions that aren't in cloud yet
+                val cloudTimestamps = cloudSessions.map { it.timestampMs }.toSet()
+                val unsyncedLocal = _sessions.value.filter { it.timestampMs !in cloudTimestamps }
+                unsyncedLocal.forEach { uploadSession(uid, it) }
+
+                val merged = (cloudSessions + unsyncedLocal)
+                    .distinctBy { it.timestampMs }
+                    .sortedBy { it.timestampMs }
+                    .takeLast(MAX_SESSIONS)
+
+                _sessions.value = merged
+                persistSessionsLocal(uid, merged)
+            }
+
+        vouchersListener = userRef.collection("vouchers")
+            .orderBy("redeemedAtMs", Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    Log.w(TAG, "Vouchers listener error: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+
+                val cloudVouchers = snap.documents.mapNotNull { doc ->
+                    val code = doc.getString("code") ?: return@mapNotNull null
+                    val title = doc.getString("title") ?: return@mapNotNull null
+                    UserVoucher(
+                        id = doc.id,
+                        code = code,
+                        title = title,
+                        subtitle = doc.getString("subtitle") ?: "",
+                        expiry = doc.getString("expiry") ?: "",
+                        used = doc.getBoolean("used") ?: false,
+                        redeemedAtMs = doc.getLong("redeemedAtMs") ?: 0L
+                    )
+                }
+                _vouchers.value = cloudVouchers
+                persistVouchersLocal(uid, cloudVouchers)
+            }
     }
 
     // ── Save a completed session ─────────────────────────────────────────────
     fun save(telemetry: TrainingTelemetry, durationSeconds: Int) {
-        // Estimate peak velocity from punch counts (approximation: use formScore proxy)
         val peakVelocity = (telemetry.formScore * 0.3f).coerceIn(5f, 35f)
-
         val session = TrainingSession(
             timestampMs     = System.currentTimeMillis(),
             totalStrikes    = telemetry.totalStrikes,
@@ -85,15 +274,114 @@ object TrainingRepository {
             peakVelocityMs  = peakVelocity,
             strikeCounts    = telemetry.strikeCounts.mapKeys { it.key.name }
         )
+
         val updated = (_sessions.value + session).takeLast(MAX_SESSIONS)
         _sessions.value = updated
-        persist(updated)
+
+        // Award Dojo Points for completed session
+        val earnedPoints = ((telemetry.totalStrikes / 5) + (telemetry.formScore / 2)).coerceAtLeast(10)
+        val newPoints = _points.value + earnedPoints
+        _points.value = newPoints
+
+        val uid = currentUid ?: return
+        persistSessionsLocal(uid, updated)
+        prefs.edit { putInt(keyPoints(uid), newPoints) }
+
+        uploadSession(uid, session)
+        updateCloudPoints(uid, newPoints)
+    }
+
+    // ── Redeem Dojo Points for a voucher ─────────────────────────────────────
+    fun redeemReward(title: String, subtitle: String, cost: Int): UserVoucher? {
+        if (_points.value < cost) return null
+        val uid = currentUid ?: return null
+
+        val newPoints = _points.value - cost
+        _points.value = newPoints
+        prefs.edit { putInt(keyPoints(uid), newPoints) }
+        updateCloudPoints(uid, newPoints)
+
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 30) }
+        val expiryStr = "Valid until ${SimpleDateFormat("MMM dd, yyyy", Locale.US).format(cal.time)}"
+        val voucherId = UUID.randomUUID().toString().take(12)
+        val code = "DP-${UUID.randomUUID().toString().take(6).uppercase()}"
+
+        val voucher = UserVoucher(
+            id = voucherId,
+            code = code,
+            title = title,
+            subtitle = subtitle,
+            expiry = expiryStr,
+            used = false,
+            redeemedAtMs = System.currentTimeMillis()
+        )
+
+        val updatedVouchers = listOf(voucher) + _vouchers.value
+        _vouchers.value = updatedVouchers
+        persistVouchersLocal(uid, updatedVouchers)
+
+        val firestore = db
+        if (firestore != null) {
+            val payload = hashMapOf(
+                "code" to voucher.code,
+                "title" to voucher.title,
+                "subtitle" to voucher.subtitle,
+                "expiry" to voucher.expiry,
+                "used" to voucher.used,
+                "redeemedAtMs" to voucher.redeemedAtMs
+            )
+            firestore.collection("users").document(uid)
+                .collection("vouchers").document(voucher.id)
+                .set(payload)
+                .addOnFailureListener { e -> Log.w(TAG, "Failed to save voucher: ${e.message}") }
+        }
+        return voucher
+    }
+
+    private fun uploadSession(uid: String, s: TrainingSession) {
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "timestampMs" to s.timestampMs,
+            "totalStrikes" to s.totalStrikes,
+            "formScore" to s.formScore,
+            "durationSeconds" to s.durationSeconds,
+            "peakVelocityMs" to s.peakVelocityMs.toDouble(),
+            "strikeCounts" to s.strikeCounts
+        )
+        firestore.collection("users").document(uid)
+            .collection("sessions").document(s.timestampMs.toString())
+            .set(payload)
+            .addOnFailureListener { e -> Log.w(TAG, "Failed to upload session: ${e.message}") }
+    }
+
+    private fun updateCloudPoints(uid: String, newPoints: Int) {
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "points" to newPoints,
+            "updatedAtMs" to System.currentTimeMillis()
+        )
+        firestore.collection("users").document(uid)
+            .set(payload, SetOptions.merge())
+            .addOnFailureListener { e -> Log.w(TAG, "Failed to update points: ${e.message}") }
+    }
+
+    // ── Today's punches ──────────────────────────────────────────────────────
+    fun todayPunches(): Int {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val startOfDay = cal.timeInMillis
+        return _sessions.value
+            .filter { it.timestampMs >= startOfDay }
+            .sumOf { it.totalStrikes }
     }
 
     // ── Computed weekly stats ────────────────────────────────────────────────
     fun weeklyStats(): WeeklyStats {
         val all = _sessions.value
-        // Last 7 days
         val cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         val week   = all.filter { it.timestampMs >= cutoff }
 
@@ -104,17 +392,19 @@ object TrainingRepository {
             weeklyBarValues = List(7) { 0f }, weeklyBarHighlights = emptySet()
         )
 
-        // Per-day aggregation (Mon=0 … Sun=6)
         val strikesByDay = IntArray(7)
-        val cal = java.util.Calendar.getInstance()
+        val cal = Calendar.getInstance()
         week.forEach { s ->
             cal.timeInMillis = s.timestampMs
-            val dow = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 // Mon=0
+            val dow = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Mon=0
             strikesByDay[dow] += s.totalStrikes
         }
         val maxStrikes = strikesByDay.max().coerceAtLeast(1)
         val barValues  = strikesByDay.map { it.toFloat() / maxStrikes }
-        val highlights = strikesByDay.indices.filter { strikesByDay[it] == strikesByDay.max() }.toSet()
+        val maxVal     = strikesByDay.max()
+        val highlights = if (maxVal > 0) {
+            strikesByDay.indices.filter { strikesByDay[it] == maxVal }.toSet()
+        } else emptySet()
 
         return WeeklyStats(
             sessions             = week,
@@ -128,8 +418,14 @@ object TrainingRepository {
         )
     }
 
-    // ── Persist / load ───────────────────────────────────────────────────────
-    private fun persist(sessions: List<TrainingSession>) {
+    // ── Local persistence helpers (scoped per uid) ───────────────────────────
+    private fun keySessions(uid: String) = "sessions_json_$uid"
+    private fun keyPoints(uid: String)   = "points_$uid"
+    private fun keyVouchers(uid: String) = "vouchers_json_$uid"
+    private fun keyGoal(uid: String)     = "goal_$uid"
+
+    private fun persistSessionsLocal(uid: String, sessions: List<TrainingSession>) {
+        if (!initialized) return
         val arr = JSONArray()
         sessions.forEach { s ->
             val obj = JSONObject().apply {
@@ -144,11 +440,12 @@ object TrainingRepository {
             }
             arr.put(obj)
         }
-        prefs.edit { putString(KEY_SESSIONS, arr.toString()) }
+        prefs.edit { putString(keySessions(uid), arr.toString()) }
     }
 
-    private fun loadAll(): List<TrainingSession> {
-        val json = prefs.getString(KEY_SESSIONS, null) ?: return emptyList()
+    private fun loadSessionsLocal(uid: String): List<TrainingSession> {
+        if (!initialized) return emptyList()
+        val json = prefs.getString(keySessions(uid), null) ?: return emptyList()
         return try {
             val arr = JSONArray(json)
             (0 until arr.length()).map { i ->
@@ -163,6 +460,44 @@ object TrainingRepository {
                     durationSeconds = o.getInt("dur"),
                     peakVelocityMs  = o.getDouble("vel").toFloat(),
                     strikeCounts    = counts
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun persistVouchersLocal(uid: String, vouchers: List<UserVoucher>) {
+        if (!initialized) return
+        val arr = JSONArray()
+        vouchers.forEach { v ->
+            val obj = JSONObject().apply {
+                put("id", v.id)
+                put("code", v.code)
+                put("title", v.title)
+                put("subtitle", v.subtitle)
+                put("expiry", v.expiry)
+                put("used", v.used)
+                put("redeemedAtMs", v.redeemedAtMs)
+            }
+            arr.put(obj)
+        }
+        prefs.edit { putString(keyVouchers(uid), arr.toString()) }
+    }
+
+    private fun loadVouchersLocal(uid: String): List<UserVoucher> {
+        if (!initialized) return emptyList()
+        val json = prefs.getString(keyVouchers(uid), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                UserVoucher(
+                    id = o.getString("id"),
+                    code = o.getString("code"),
+                    title = o.getString("title"),
+                    subtitle = o.optString("subtitle", ""),
+                    expiry = o.optString("expiry", ""),
+                    used = o.optBoolean("used", false),
+                    redeemedAtMs = o.optLong("redeemedAtMs", 0L)
                 )
             }
         } catch (_: Exception) { emptyList() }

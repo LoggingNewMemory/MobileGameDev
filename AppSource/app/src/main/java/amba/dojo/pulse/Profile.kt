@@ -124,17 +124,20 @@ fun ProfileScreen(
 
     val auth    = FirebaseAuth.getInstance()
     val user    = auth.currentUser
-    val userId  = user?.uid ?: "77409"
+    val userId  = user?.uid ?: "guest"
 
     var displayName   by remember { mutableStateOf(user?.displayName ?: "") }
-    val email         = user?.email?.takeIf { it.isNotBlank() } ?: "jeremyarden2808@gmail.com"
+    val email         = user?.email?.takeIf { it.isNotBlank() } ?: "-"
     var avatarBitmap  by remember { mutableStateOf<Bitmap?>(loadAvatarBitmap(context, userId)) }
     var isSaving      by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSuccessMsg  by remember { mutableStateOf(true) }
     var rawBitmap     by remember { mutableStateOf<Bitmap?>(null) }
     var showCrop      by remember { mutableStateOf(false) }
-    var points        by remember { mutableIntStateOf(2_450) }
+    val points        by TrainingRepository.points.collectAsState()
+    val vouchers      by TrainingRepository.vouchers.collectAsState()
+    val sessions      by TrainingRepository.sessions.collectAsState()
+    val weeklyStats   = remember(sessions) { TrainingRepository.weeklyStats() }
     var tabAktif      by remember { mutableStateOf(true) }
     var showEdit      by remember { mutableStateOf(false) }
     var toast         by remember { mutableStateOf<String?>(null) }
@@ -190,7 +193,7 @@ fun ProfileScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    PfIdentityCard(userId, displayName, email, avatarBitmap) { showEdit = true }
+                    PfIdentityCard(userId, displayName, email, avatarBitmap, weeklyStats) { showEdit = true }
 
                     PfPointsCard(
                         points = points,
@@ -210,9 +213,9 @@ fun ProfileScreen(
                             items = redeemCatalog,
                             balance = points,
                             onRedeem = { item ->
-                                if (points >= item.cost) {
-                                    points -= item.cost
-                                    toast = "Successfully redeemed ${"%,d".format(item.cost)} DP for: ${item.title}"
+                                val redeemed = TrainingRepository.redeemReward(item.title, item.subtitle, item.cost)
+                                if (redeemed != null) {
+                                    toast = "Redeemed ${"%,d".format(item.cost)} DP! Code: ${redeemed.code}"
                                 } else {
                                     toast = "Insufficient points (Need ${"%,d".format(item.cost)} DP)"
                                 }
@@ -220,7 +223,7 @@ fun ProfileScreen(
                         )
                     }
 
-                    PfVoucherSection(tabAktif, { tabAktif = it }) { code ->
+                    PfVoucherSection(vouchers, tabAktif, { tabAktif = it }) { code ->
                         clipboardManager.setText(AnnotatedString(code))
                         toast = "Code $code copied to clipboard!"
                     }
@@ -366,6 +369,7 @@ private fun PfIdentityCard(
     displayName: String,
     email: String,
     avatarBitmap: Bitmap?,
+    stats: WeeklyStats,
     onEdit: () -> Unit
 ) {
     val shortId = "DP-${userId.take(5).uppercase()}"
@@ -375,7 +379,7 @@ private fun PfIdentityCard(
         .take(2)
         .joinToString("")
         .uppercase()
-        .ifBlank { "JA" }
+        .ifBlank { "DP" }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -440,7 +444,7 @@ private fun PfIdentityCard(
 
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "@${displayName.ifBlank { "jeremyarden2808" }}",
+                        "@${displayName.ifBlank { "fighter" }}",
                         color = TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -467,9 +471,9 @@ private fun PfIdentityCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PfStatBox("WORKOUTS", "5/7", "sessions", TextPrimary, Modifier.weight(1f))
-                PfStatBox("FORM SCORE", "88%", "", AccentCoral, Modifier.weight(1f))
-                PfStatBox("MAT TIME", "4h 25m", "", TextPrimary, Modifier.weight(1f))
+                PfStatBox("WORKOUTS", "${stats.workoutsThisWeek}/7", "sessions", TextPrimary, Modifier.weight(1f))
+                PfStatBox("FORM SCORE", "${stats.avgFormScore}%", "", AccentCoral, Modifier.weight(1f))
+                PfStatBox("MAT TIME", stats.matTimeLabel, "", TextPrimary, Modifier.weight(1f))
             }
         }
     }
@@ -890,7 +894,15 @@ private fun PfRedeemCard(item: RedeemItem, canAfford: Boolean, onRedeem: () -> U
 // ─── 4. Promo & Voucher Saya ──────────────────────────────────────────────────
 
 @Composable
-private fun PfVoucherSection(isAktif: Boolean, onTab: (Boolean) -> Unit, onCopy: (String) -> Unit) {
+private fun PfVoucherSection(
+    vouchers: List<UserVoucher>,
+    isAktif: Boolean,
+    onTab: (Boolean) -> Unit,
+    onCopy: (String) -> Unit
+) {
+    val activeVouchers = remember(vouchers) { vouchers.filter { !it.used } }
+    val usedVouchers = remember(vouchers) { vouchers.filter { it.used } }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -917,7 +929,10 @@ private fun PfVoucherSection(isAktif: Boolean, onTab: (Boolean) -> Unit, onCopy:
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf(true to "Active Vouchers (2)", false to "Used History (1)").forEach { (aktif, label) ->
+            listOf(
+                true to "Active Vouchers (${activeVouchers.size})",
+                false to "Used History (${usedVouchers.size})"
+            ).forEach { (aktif, label) ->
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -940,10 +955,47 @@ private fun PfVoucherSection(isAktif: Boolean, onTab: (Boolean) -> Unit, onCopy:
         }
 
         if (isAktif) {
-            PfVoucherActive("DOJOCHAMP", "30% Off Mats & Wraps", "Valid until Nov 30, 2026", onCopy)
-            PfVoucherActive("GEARCASH20", "20% Cashback Apparel & Fightwear", "Min. spend Rp 250,000", onCopy)
+            if (activeVouchers.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BgCard, RoundedCornerShape(12.dp))
+                        .border(1.dp, BgCardBorder, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No active vouchers yet. Redeem Dojo Points above!",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                activeVouchers.forEach { v ->
+                    PfVoucherActive(v.code, v.title, v.expiry, onCopy)
+                }
+            }
         } else {
-            PfVoucherUsed()
+            if (usedVouchers.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BgCard, RoundedCornerShape(12.dp))
+                        .border(1.dp, BgCardBorder, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No used vouchers yet.",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                usedVouchers.forEach { v ->
+                    PfVoucherActive(v.code, v.title, "Used", onCopy)
+                }
+            }
         }
     }
 }

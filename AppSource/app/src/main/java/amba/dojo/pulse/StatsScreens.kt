@@ -81,34 +81,35 @@ private fun TabScaffold(
 fun ProgresScreen(onNavigate: (String) -> Unit = {}, onNextCourse: () -> Unit = {}) {
     // ── Collect live data from repository ──
     val sessions by TrainingRepository.sessions.collectAsState()
+    val goalPunches by TrainingRepository.dailyGoalPunches.collectAsState()
     val stats = remember(sessions) { TrainingRepository.weeklyStats() }
+    val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
 
     // Exercise tracking: derive from weekly session durations
-    val exerciseMinutes = if (stats.totalDurationSeconds > 0) (stats.totalDurationSeconds / 60).coerceAtLeast(1) else 265
-    val exerciseSessions = if (stats.workoutsThisWeek > 0) stats.workoutsThisWeek else 5
+    val exerciseMinutes = if (stats.totalDurationSeconds > 0) (stats.totalDurationSeconds / 60).coerceAtLeast(1) else 0
+    val exerciseSessions = stats.workoutsThisWeek
 
     // Build line chart values from weekly session durations (normalised)
     val chartValues: List<Float> = if (sessions.size >= 2) {
         val last8 = sessions.takeLast(8)
         val maxVal = last8.maxOf { it.durationSeconds }.coerceAtLeast(1)
         last8.map { 1f - (it.durationSeconds.toFloat() / maxVal).coerceIn(0.1f, 1f) }
+    } else if (sessions.size == 1) {
+        listOf(0.85f, 0.5f)
     } else {
-        listOf(0.72f, 0.66f, 0.7f, 0.58f, 0.52f, 0.46f, 0.4f, 0.3f)
+        List(8) { 1f }
     }
 
-    val formScoreLabel = if (stats.avgFormScore > 0) "${stats.avgFormScore}%" else "88%"
-    val strikesLabel   = if (stats.totalStrikes > 0) "%,d".format(stats.totalStrikes) else "1,240"
-    val energyTotal   = if (stats.totalStrikes > 0) stats.totalStrikes * 3 else 2_350  // ~3 Cal / punch
-    val targetPunches = if (sessions.isNotEmpty()) sessions.last().totalStrikes else 6_842
-    val goalPunches   = 10_000
-    val targetProgress = (targetPunches.toFloat() / goalPunches).coerceIn(0f, 1f)
+    val formScoreLabel = "${stats.avgFormScore}%"
+    val strikesLabel   = "%,d".format(stats.totalStrikes)
+    val energyTotal    = stats.totalStrikes * 3  // ~3 Cal / punch
+    val targetPunches  = todayPunches
+    val targetProgress = (targetPunches.toFloat() / goalPunches.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     // Bar chart: weekly daily totals
     val barLabels = listOf("M", "T", "W", "T", "F", "S", "S")
-    val barValues = if (stats.weeklyBarValues.any { it > 0f }) stats.weeklyBarValues
-                    else listOf(0.28f, 0.34f, 0.8f, 0.3f, 1f, 0.5f, 0.2f)
-    val barHighlight = if (stats.weeklyBarHighlights.isNotEmpty()) stats.weeklyBarHighlights
-                       else setOf(2, 4)
+    val barValues = stats.weeklyBarValues
+    val barHighlight = stats.weeklyBarHighlights
 
     TabScaffold("progres", onNavigate, "Progress") {
         // Exercise Tracking card
@@ -199,26 +200,31 @@ fun AktivitasScreen(onNavigate: (String) -> Unit = {}, onStartTraining: () -> Un
     val todayIndex = ((todayDow + 5) % 7) // Mon=0..Sun=6
 
     // Last session stats for activity ring
-    val lastSession = sessions.lastOrNull()
-    val punchCount  = lastSession?.totalStrikes ?: 6_842
-    val goalPunch   = 10_000
-    val ringProgress = (punchCount.toFloat() / goalPunch).coerceIn(0f, 1f)
-    val achieved = ringProgress >= 1f
+    val goalPunch   by TrainingRepository.dailyGoalPunches.collectAsState()
+    val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
+    val lastSession  = sessions.lastOrNull()
+    val punchCount   = todayPunches
+    val ringProgress = (punchCount.toFloat() / goalPunch.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val achieved     = ringProgress >= 1f
 
     // Distance/Impact/Active from last session
-    val distanceKm  = lastSession?.let { "%.1f".format(it.totalStrikes * 0.00077f) } ?: "5.3"
-    val impactKg    = lastSession?.let { it.totalStrikes * 3 / 10 } ?: 486
+    val distanceKm  = lastSession?.let { "%.1f".format(it.totalStrikes * 0.00077f) } ?: "0.0"
+    val impactKg    = lastSession?.let { it.totalStrikes * 3 / 10 } ?: 0
     val activeLabel = lastSession?.let {
         val h = it.durationSeconds / 3600; val m = (it.durationSeconds % 3600) / 60
         if (h > 0) "${h}h ${"%02d".format(m)}m" else "${m}m"
-    } ?: "1h 08m"
+    } ?: "0m"
 
-    // Heart rate line chart — varies by formScore (simulate)
+    // Heart rate line chart — varies by formScore (or flat baseline when no sessions)
     val hrBase = lastSession?.let { (it.formScore * 0.6f + 50f) / 160f } ?: 0.5f
-    val hrValues = listOf(hrBase, hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase,
-                          hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase, hrBase)
-                        .map { it.coerceIn(0.05f, 1f) }
-    val avgHr = lastSession?.let { (it.formScore * 0.6f + 50f).toInt() } ?: 86
+    val hrValues = if (lastSession != null) {
+        listOf(hrBase, hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase,
+               hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase, hrBase)
+            .map { it.coerceIn(0.05f, 1f) }
+    } else {
+        List(12) { 0.85f }
+    }
+    val avgHr = lastSession?.let { (it.formScore * 0.6f + 50f).toInt() } ?: 0
 
     TabScaffold("aktivitas", onNavigate, "Activity") {
         // Week strip
