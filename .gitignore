@@ -6,6 +6,10 @@ Dataset/*
 !Dataset/*.py
 !Dataset/*.sh
 
+# Ignore signing keystores
+*.jks
+*.keystore
+
 *.jks
 
 *.apk

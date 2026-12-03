@@ -1,0 +1,79 @@
+name: Nightly Build
+
+on:
+  push:
+    branches: [ main ]
+  schedule:
+    # Runs daily at 00:00 WIB (17:00 UTC)
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-nightly:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Missing GOOGLE_SERVICES_JSON repository secret."
+            exit 1
+          fi
+          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > AppSource/app/google-services.json
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x AppSource/gradlew
+
+      - name: Run unit tests
+        working-directory: AppSource
+        run: ./gradlew testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+
+      - name: Build release APK (R8)
+        working-directory: AppSource
+        run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+
+      - name: Sign Nightly APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          UNSIGNED_APK="AppSource/app/build/outputs/apk/release/app-release-unsigned.apk"
+          OUTPUT_APK="AppSource/app/build/outputs/apk/release/DojoPulse-nightly.apk"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+
+          echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+          "$APKSIGNER" sign \
+            --ks release.keystore \
+            --ks-pass "env:KEYSTORE_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "env:KEY_PASSWORD" \
+            --out "$OUTPUT_APK" \
+            "$UNSIGNED_APK"
+
+      - name: Upload to Nightly Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: Nightly Build
+          prerelease: true
+          generate_release_notes: true
+          files: AppSource/app/build/outputs/apk/release/DojoPulse-nightly.apk
