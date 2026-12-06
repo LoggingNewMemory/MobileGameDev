@@ -1,4 +1,4 @@
-name: Nightly Build
+name: Build & Release
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 jobs:
-  build-nightly:
+  build-release:
     runs-on: ubuntu-latest
 
     steps:
@@ -44,15 +44,26 @@ jobs:
         working-directory: AppSource
         run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
-      - name: Sign Nightly APK
+      - name: Prepare release metadata
+        id: meta
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          DATE=$(date -u +%Y.%m.%d)
+          TAG="v${DATE}-${{ github.run_number }}-${SHORT_SHA}"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "msg=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=AppSource/app/build/outputs/apk/release/DojoPulse-${TAG}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Sign Release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          OUTPUT_APK: ${{ steps.meta.outputs.apk_path }}
         run: |
           UNSIGNED_APK="AppSource/app/build/outputs/apk/release/app-release-unsigned.apk"
-          OUTPUT_APK="AppSource/app/build/outputs/apk/release/DojoPulse-nightly.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
 
           echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
@@ -64,18 +75,13 @@ jobs:
             --out "$OUTPUT_APK" \
             "$UNSIGNED_APK"
 
-      - name: Get latest commit info
-        id: commit
-        run: |
-          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          echo "msg=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
-
-      - name: Upload to Nightly Release
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nightly
-          name: Nightly Build
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: DojoPulse ${{ steps.meta.outputs.tag }}
           prerelease: false
-          generate_release_notes: false
-          body: "**Latest Commit**: [`${{ steps.commit.outputs.short_sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }}) — ${{ steps.commit.outputs.msg }}"
-          files: AppSource/app/build/outputs/apk/release/DojoPulse-nightly.apk
+          make_latest: 'true'
+          generate_release_notes: true
+          body: "**Commit**: [`${{ steps.meta.outputs.short_sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }}) — ${{ steps.meta.outputs.msg }}"
+          files: ${{ steps.meta.outputs.apk_path }}
