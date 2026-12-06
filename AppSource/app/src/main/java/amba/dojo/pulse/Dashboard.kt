@@ -118,8 +118,10 @@ private fun HomeHeader(name: String) {
 
 @Composable
 private fun ActivityOverviewCard(stats: WeeklyStats) {
-    val accuracy = stats.avgFormScore.coerceIn(0, 100)
     val calories = stats.totalStrikes * 3
+    val sessionsProgress = (stats.workoutsThisWeek / 7f).coerceIn(0f, 1f)
+    val caloriesProgress = (calories / 2400f).coerceIn(0f, 1f)
+    val goalPct = (((sessionsProgress + caloriesProgress) / 2f) * 100f).toInt().coerceIn(0, 100)
 
     DojoCard {
         Row(
@@ -131,10 +133,10 @@ private fun ActivityOverviewCard(stats: WeeklyStats) {
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ProgressRing(progress = accuracy / 100f, size = 92.dp, stroke = 8.dp) {
+            ProgressRing(progress = goalPct / 100f, size = 92.dp, stroke = 8.dp) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$accuracy%", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    MonoLabel("ACCURACY", size = 7)
+                    Text("$goalPct%", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    MonoLabel("WEEKLY GOAL", size = 7)
                 }
             }
             Spacer(Modifier.width(24.dp))

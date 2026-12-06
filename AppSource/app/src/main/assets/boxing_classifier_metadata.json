@@ -28,17 +28,21 @@
   ],
   "feature_version": 2,
   "velocity_reference_fps": 30.0,
-  "validation_accuracy": 0.5364082447145393,
+  "validation_accuracy": 0.6699261075351323,
   "validation_split": "held-out videos (one per class)",
   "arch": "tcn",
   "feature_space": "isotropic_width_normalized",
   "yaw_aug_deg": 45,
-  "final_train_videos": 42,
-  "final_epochs": 8,
+  "final_train_videos": 51,
+  "final_epochs": 16,
   "cv_fold_accuracies": [
-    0.8603603603603603,
-    0.43582089552238806,
-    0.3130434782608696
+    0.7518248175182481,
+    0.543046357615894,
+    0.3415492957746479,
+    0.8736349453978159,
+    0.8641509433962264,
+    0.6290018832391714,
+    0.6862745098039216
   ],
-  "cv_mean_accuracy": 0.5364082447145393
+  "cv_mean_accuracy": 0.6699261075351323
 }
