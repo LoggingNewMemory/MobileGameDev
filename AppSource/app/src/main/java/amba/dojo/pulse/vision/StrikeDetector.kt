@@ -495,11 +495,13 @@ class StrikeDetector(private val cfg: StrikeDetectorConfig = StrikeDetectorConfi
         val dist2d = dist2(m.lateral, m.netVertical)
         // Reject pure depth jitter when 2D image travel is negligible, and downward guard-settle drops.
         val pureDepthJitter = dist2d < 0.12f
+        // Curved J-shaped uppercut scoops have lower chord-to-arc ratio than straight punches.
+        val minEff = if (m.rise >= 0.25f) min(cfg.minPathEfficiency, 0.42f) else cfg.minPathEfficiency
         return !pureDepthJitter &&
                 m.netVertical >= -0.15f &&
                 m.peakSpeed >= cfg.minPeakSpeed &&
                 m.netDisplacement >= cfg.minNetDisplacement &&
-                m.pathEfficiency >= cfg.minPathEfficiency &&
+                m.pathEfficiency >= minEff &&
                 m.durationMs in 20L..cfg.maxStrokeMs
     }
 
@@ -510,18 +512,18 @@ class StrikeDetector(private val cfg: StrikeDetectorConfig = StrikeDetectorConfi
         val netV = m.netVertical
         val zScaled = m.forwardZ * cfg.zWeight
 
-        // UPPERCUT: vertical-dominant punch rising from chest/ribs to shoulder/chin height with bent elbow.
-        // forwardZ >= -0.25f rejects straight-punch retractions and guard-raise resets moving backward.
+        // UPPERCUT: vertical-dominant punch rising from chest/ribs/guard toward chin height with bent elbow.
+        // Relaxed z/apex/rise/elbow gates accommodate tight fast uppercuts and BlazePose depth drift.
         val upper = if (
-            vertical >= 0.36f &&
-            netV >= 0.28f &&
-            vertical >= 0.72f * m.lateral &&
-            m.startHeight >= -0.10f &&
-            m.apexHeight <= 0.02f &&
-            m.forwardZ >= -0.25f &&
-            (!elbowKnown || m.elbowAngleAtEnd in 60f..142f)
+            vertical >= 0.25f &&
+            netV >= 0.12f &&
+            vertical >= 0.55f * m.lateral &&
+            m.startHeight >= -0.15f &&
+            m.apexHeight <= 0.18f &&
+            m.forwardZ >= -0.85f &&
+            (!elbowKnown || m.elbowAngleAtEnd in 30f..148f)
         ) {
-            0.52f + 0.48f * ramp(vertical, 0.36f, 0.65f)
+            0.52f + 0.48f * ramp(vertical, 0.25f, 0.58f)
         } else 0f
 
         // HOOK: horizontal arc across the body toward the opposite side at head/shoulder height.
