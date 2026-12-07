@@ -126,30 +126,21 @@ fun TrainingScreen(
             .background(Color.Black)
     ) {
         if (hasCameraPermission) {
-            // Live Camera Preview
-            AndroidView(
-                factory = { ctx ->
-                    val previewView = PreviewView(ctx).apply {
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }
+            var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+            var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                    cameraProviderFuture.addListener({
-                        val cameraProvider = cameraProviderFuture.get()
-
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
-
-                        val imageAnalysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .build()
-
-                        imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+            val imageAnalysis = remember {
+                ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build().apply {
+                        setAnalyzer(cameraExecutor) { imageProxy ->
                             @androidx.annotation.OptIn(ExperimentalGetImage::class)
                             val mediaImage = imageProxy.image
                             if (mediaImage != null) {
                                 val rotation = imageProxy.imageInfo.rotationDegrees
+                                // Sensor timestamp of THIS frame (ns → ms). Using wall-clock time at callback
+                                // would fold ML Kit's variable latency into dt and corrupt velocities.
+                                val frameTimestampMs = imageProxy.imageInfo.timestamp / 1_000_000L
                                 val image = InputImage.fromMediaImage(mediaImage, rotation)
 
                                 poseDetector.process(image)
@@ -158,7 +149,7 @@ fun TrainingScreen(
                                         val width = if (isRotated) imageProxy.height else imageProxy.width
                                         val height = if (isRotated) imageProxy.width else imageProxy.height
 
-                                        val updated = classifier.processPose(pose, width, height)
+                                        val updated = classifier.processPose(pose, width, height, frameTimestampMs)
                                         telemetry = updated
 
                                         // Progress tracking for guided training exercise
@@ -192,24 +183,51 @@ fun TrainingScreen(
                                 imageProxy.close()
                             }
                         }
+                    }
+            }
 
-                        val cameraSelector = if (isFrontCamera) {
-                            CameraSelector.DEFAULT_FRONT_CAMERA
-                        } else {
-                            CameraSelector.DEFAULT_BACK_CAMERA
-                        }
+            DisposableEffect(cameraProviderRef) {
+                onDispose {
+                    cameraProviderRef?.unbindAll()
+                }
+            }
 
-                        try {
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                cameraSelector,
-                                preview,
-                                imageAnalysis
-                            )
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
+            LaunchedEffect(isFrontCamera, previewViewRef, cameraProviderRef) {
+                val pv = previewViewRef ?: return@LaunchedEffect
+                val cp = cameraProviderRef ?: return@LaunchedEffect
+                classifier.resetTrackingState()
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(pv.surfaceProvider)
+                }
+                val cameraSelector = if (isFrontCamera) {
+                    CameraSelector.DEFAULT_FRONT_CAMERA
+                } else {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                }
+                try {
+                    cp.unbindAll()
+                    cp.bindToLifecycle(
+                        lifecycleOwner,
+                        cameraSelector,
+                        preview,
+                        imageAnalysis
+                    )
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            // Live Camera Preview
+            AndroidView(
+                factory = { ctx ->
+                    val previewView = PreviewView(ctx).apply {
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                    }
+                    previewViewRef = previewView
+
+                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                    cameraProviderFuture.addListener({
+                        cameraProviderRef = cameraProviderFuture.get()
                     }, ContextCompat.getMainExecutor(ctx))
 
                     previewView
@@ -233,7 +251,7 @@ fun TrainingScreen(
                     Icon(
                         Icons.Default.Videocam,
                         contentDescription = null,
-                        tint = Color(0xFFFFB3BA),
+                        tint = Color(0xFF22D3EE),
                         modifier = Modifier.size(64.dp)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -245,7 +263,7 @@ fun TrainingScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A1525))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00B8D4))
                     ) {
                         Text("Grant Permission", color = Color.White)
                     }
@@ -301,8 +319,8 @@ fun TrainingHudOverlay(
     onBack: () -> Unit,
     onOpenTutorial: () -> Unit = {}
 ) {
-    val accentRed = Color(0xFF4A1525)
-    val accentPink = Color(0xFFFFB3BA)
+    val accentRed = Color(0xFF0A2A3B)
+    val accentPink = Color(0xFF22D3EE)
     val minutes = timeLeftSeconds / 60
     val seconds = timeLeftSeconds % 60
     val timerString = String.format("%02d:%02d", minutes, seconds)
@@ -335,24 +353,96 @@ fun TrainingHudOverlay(
                     )
                 }
 
-                // Session Timer
-                Box(
-                    modifier = Modifier
-                        .background(Color(0xAA121212), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Timer, contentDescription = null, tint = accentPink, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
+                // Session Timer & Camera Toggle
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xAA121212), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Timer, contentDescription = null, tint = accentPink, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                timerString,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = GoogleSans
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onToggleCamera,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color(0x88121212), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cameraswitch,
+                            contentDescription = if (isFrontCamera) "Switch to Back Camera" else "Switch to Front Camera",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Live Tracking Status & Detected Punch Strip
+            val framingColor = when (telemetry.framingMode) {
+                FramingMode.FULL_BODY -> Color(0xFF4CAF50)
+                FramingMode.HALF_BODY -> Color(0xFF29B6F6)
+                FramingMode.TOO_CLOSE -> Color(0xFFFFB74D)
+                FramingMode.NONE -> Color(0xFF9E9E9E)
+            }
+            val isStrikeNow = telemetry.detectedPunch != PunchType.IDLE && telemetry.detectedPunch != PunchType.GUARD
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xBB12121A), RoundedCornerShape(8.dp))
+                    .border(
+                        1.dp,
+                        if (isStrikeNow) accentPink else Color(0x44FFFFFF),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .background(framingColor.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                            .border(1.dp, framingColor.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
                         Text(
-                            timerString,
-                            color = Color.White,
-                            fontSize = 14.sp,
+                            text = telemetry.framingMode.label,
+                            color = framingColor,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = GoogleSans
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isStrikeNow) telemetry.detectedPunch.displayName.uppercase() else telemetry.feedbackMessage,
+                        color = if (isStrikeNow) accentPink else Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = if (isStrikeNow) FontWeight.Black else FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
+                Text(
+                    text = "${telemetry.totalStrikes} HITS",
+                    color = accentPink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GoogleSans
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -363,7 +453,7 @@ fun TrainingHudOverlay(
                     .fillMaxWidth()
                     .padding(top = 10.dp),
                 shape = RoundedCornerShape(10.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xDD161622)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xDD0D1524)),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
                     if (isRoutineFinished) Color(0xFF81C784) else accentPink.copy(alpha = 0.6f)
@@ -472,7 +562,7 @@ fun TrainingHudOverlay(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
                             color = currentStep.badgeColor,
-                            trackColor = Color(0xFF2A2A38)
+                            trackColor = Color(0xFF1D2D4A)
                         )
 
                         Spacer(modifier = Modifier.height(6.dp))

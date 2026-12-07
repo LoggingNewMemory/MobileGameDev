@@ -54,8 +54,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import amba.dojo.pulse.ui.theme.DojoBottomBar
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -78,16 +80,16 @@ fun loadAvatarBitmap(context: Context, userId: String): Bitmap? {
 
 // ─── Colour tokens (Matching code_2.html) ────────────────────────────────────
 
-private val BgDark        = Color(0xFF0F0F11)
-private val BgCard        = Color(0xFF141419)
-private val BgCardBorder  = Color(0xFF23232C)
-private val BgDeep        = Color(0xFF0F0F13)
-private val AccentRed     = Color(0xFFE63946)
-private val AccentCoral   = Color(0xFFFF4D4F)
-private val TextPrimary   = Color.White
-private val TextSecondary = Color(0xFFD4D4D8)
-private val TextMuted     = Color(0xFFA1A1AA)
-private val TextDim       = Color(0xFF71717A)
+private val BgDark        = Color(0xFF060A12)
+private val BgCard        = Color(0xFF0D1524)
+private val BgCardBorder  = Color(0xFF1D2D4A)
+private val BgDeep        = Color(0xFF080E1A)
+private val AccentRed     = Color(0xFF00B8D4)
+private val AccentCoral   = Color(0xFF22D3EE)
+private val TextPrimary   = Color(0xFFF1F5F9)
+private val TextSecondary = Color(0xFFCBD5E1)
+private val TextMuted     = Color(0xFF94A3B8)
+private val TextDim       = Color(0xFF64748B)
 private val EmeraldGreen  = Color(0xFF34D399)
 private val AmberYellow   = Color(0xFFFBBF24)
 private val SkyBlue       = Color(0xFF38BDF8)
@@ -124,19 +126,24 @@ fun ProfileScreen(
 
     val auth    = FirebaseAuth.getInstance()
     val user    = auth.currentUser
-    val userId  = user?.uid ?: "77409"
+    val userId  = user?.uid ?: "guest"
 
     var displayName   by remember { mutableStateOf(user?.displayName ?: "") }
-    val email         = user?.email?.takeIf { it.isNotBlank() } ?: "jeremyarden2808@gmail.com"
+    val email         = user?.email?.takeIf { it.isNotBlank() } ?: "-"
     var avatarBitmap  by remember { mutableStateOf<Bitmap?>(loadAvatarBitmap(context, userId)) }
     var isSaving      by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSuccessMsg  by remember { mutableStateOf(true) }
     var rawBitmap     by remember { mutableStateOf<Bitmap?>(null) }
     var showCrop      by remember { mutableStateOf(false) }
-    var points        by remember { mutableIntStateOf(2_450) }
+    val points        by TrainingRepository.points.collectAsState()
+    val vouchers      by TrainingRepository.vouchers.collectAsState()
+    val sessions      by TrainingRepository.sessions.collectAsState()
+    val weeklyStats   = remember(sessions) { TrainingRepository.weeklyStats() }
     var tabAktif      by remember { mutableStateOf(true) }
     var showEdit      by remember { mutableStateOf(false) }
+    var showSecurity  by remember { mutableStateOf(false) }
+    var biometricEnabled by remember { mutableStateOf(BiometricAuthHelper.isBiometricEnabled(context)) }
     var toast         by remember { mutableStateOf<String?>(null) }
     var catalogScrollY by remember { mutableIntStateOf(0) }
 
@@ -190,7 +197,7 @@ fun ProfileScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    PfIdentityCard(userId, displayName, email, avatarBitmap) { showEdit = true }
+                    PfIdentityCard(userId, displayName, email, avatarBitmap, weeklyStats) { showEdit = true }
 
                     PfPointsCard(
                         points = points,
@@ -210,9 +217,9 @@ fun ProfileScreen(
                             items = redeemCatalog,
                             balance = points,
                             onRedeem = { item ->
-                                if (points >= item.cost) {
-                                    points -= item.cost
-                                    toast = "Successfully redeemed ${"%,d".format(item.cost)} DP for: ${item.title}"
+                                val redeemed = TrainingRepository.redeemReward(item.title, item.subtitle, item.cost)
+                                if (redeemed != null) {
+                                    toast = "Redeemed ${"%,d".format(item.cost)} DP! Code: ${redeemed.code}"
                                 } else {
                                     toast = "Insufficient points (Need ${"%,d".format(item.cost)} DP)"
                                 }
@@ -220,12 +227,14 @@ fun ProfileScreen(
                         )
                     }
 
-                    PfVoucherSection(tabAktif, { tabAktif = it }) { code ->
+                    PfVoucherSection(vouchers, tabAktif, { tabAktif = it }) { code ->
                         clipboardManager.setText(AnnotatedString(code))
                         toast = "Code $code copied to clipboard!"
                     }
 
-                    PfSettingsSection()
+                    PfSettingsSection(biometricEnabled = biometricEnabled) {
+                        showSecurity = true
+                    }
 
                     PfLogoutSection {
                         auth.signOut()
@@ -277,6 +286,16 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showSecurity) {
+        PfSecurityDialog(
+            auth = auth,
+            biometricEnabled = biometricEnabled,
+            onBiometricChanged = { enabled -> biometricEnabled = enabled },
+            onToast = { msg -> toast = msg },
+            onDismiss = { showSecurity = false }
+        )
     }
 
     if (showEdit) {
@@ -340,10 +359,6 @@ private fun PfTopBar() {
             maxLines = 1,
             softWrap = false
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PfNavIcon(Icons.Default.Notifications, "Notifications")
-            PfNavIcon(Icons.Default.Settings, "Settings")
-        }
     }
 }
 
@@ -370,6 +385,7 @@ private fun PfIdentityCard(
     displayName: String,
     email: String,
     avatarBitmap: Bitmap?,
+    stats: WeeklyStats,
     onEdit: () -> Unit
 ) {
     val shortId = "DP-${userId.take(5).uppercase()}"
@@ -379,7 +395,7 @@ private fun PfIdentityCard(
         .take(2)
         .joinToString("")
         .uppercase()
-        .ifBlank { "JA" }
+        .ifBlank { "DP" }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -430,21 +446,11 @@ private fun PfIdentityCard(
                             )
                         }
                     }
-                    // Emerald online status dot
-                    Box(
-                        Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(BgCard)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldGreen)
-                    )
                 }
 
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "@${displayName.ifBlank { "jeremyarden2808" }}",
+                        "@${displayName.ifBlank { "fighter" }}",
                         color = TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -459,27 +465,6 @@ private fun PfIdentityCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(AccentCoral)
-                        )
-                        Text(
-                            "DOJO MUAY THAI HQ",
-                            color = TextSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
                 }
             }
 
@@ -492,9 +477,9 @@ private fun PfIdentityCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PfStatBox("WORKOUTS", "5/7", "sessions", TextPrimary, Modifier.weight(1f))
-                PfStatBox("FORM SCORE", "88%", "", AccentCoral, Modifier.weight(1f))
-                PfStatBox("MAT TIME", "4h 25m", "", TextPrimary, Modifier.weight(1f))
+                PfStatBox("WORKOUTS", "${stats.workoutsThisWeek}/7", "sessions", TextPrimary, Modifier.weight(1f))
+                PfStatBox("FORM SCORE", "${stats.avgFormScore}%", "", AccentCoral, Modifier.weight(1f))
+                PfStatBox("MAT TIME", stats.matTimeLabel, "", TextPrimary, Modifier.weight(1f))
             }
         }
     }
@@ -568,7 +553,7 @@ private fun PfPointsCard(
     ) {
         Column(Modifier.padding(14.dp)) {
 
-            // Card Top Info: REWARD HUB  |  • TIER: ELITE
+            // Card Top Info: REWARD HUB  |  TIER: ELITE
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -587,18 +572,11 @@ private fun PfPointsCard(
                 // Single-line capsule pill for TIER: ELITE
                 Row(
                     modifier = Modifier
-                        .background(Color(0xFF241D24), CircleShape)
-                        .border(1.dp, Color(0xFF3E2329), CircleShape)
+                        .background(Color(0xFF0A2A3B), CircleShape)
+                        .border(1.dp, Color(0xFF164E63), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(AccentCoral)
-                    )
                     Text(
                         "TIER: ELITE",
                         color = TextPrimary,
@@ -708,14 +686,29 @@ private fun PfPointsCard(
             HorizontalDivider(color = Color(0xFF232029))
             Spacer(Modifier.height(10.dp))
 
-            // Segmented Cadence Meter for Tier Progress (Matching code_2.html)
+            // Segmented Cadence Meter for Tier Progress
+            val (tierName, tierGoalLabel, tierProgress) = remember(points) {
+                when {
+                    points < 1_000 -> Triple(
+                        "Rookie Tier",
+                        "${"%,d".format(1_000 - points)} DP to Striker Belt",
+                        (points / 1_000f).coerceIn(0f, 1f)
+                    )
+                    points < 3_000 -> Triple(
+                        "VIP Striker Tier",
+                        "${"%,d".format(3_000 - points)} DP to Master Belt",
+                        ((points - 1_000) / 2_000f).coerceIn(0f, 1f)
+                    )
+                    else -> Triple("Master Belt Tier", "Master Belt Unlocked", 1f)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "VIP Striker Tier",
+                    tierName,
                     color = TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
@@ -723,7 +716,7 @@ private fun PfPointsCard(
                     softWrap = false
                 )
                 Text(
-                    "550 DP to Master Belt",
+                    tierGoalLabel,
                     color = AccentCoral,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -741,20 +734,25 @@ private fun PfPointsCard(
                     .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    Modifier
-                        .weight(5f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(AccentRed)
-                )
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(Color(0xFF35252B))
-                )
+                if (tierProgress > 0.01f) {
+                    Box(
+                        Modifier
+                            .weight(tierProgress)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(AccentRed)
+                    )
+                }
+                val remaining = 1f - tierProgress
+                if (remaining > 0.01f) {
+                    Box(
+                        Modifier
+                            .weight(remaining)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Color(0xFF35252B))
+                    )
+                }
             }
         }
     }
@@ -824,7 +822,7 @@ private fun PfRedeemSection(
 @Composable
 private fun PfRedeemCard(item: RedeemItem, canAfford: Boolean, onRedeem: () -> Unit) {
     val (iconBg, iconBorder, iconTint) = when (item.iconType) {
-        "voucher"  -> Triple(Color(0xFF1E1720), Color(0xFF3D232C), AccentCoral)
+        "voucher"  -> Triple(Color(0xFF0A2A3B), Color(0xFF164E63), AccentCoral)
         "vr"       -> Triple(Color(0xFF171C26), Color(0xFF23324A), SkyBlue)
         "hardware" -> Triple(Color(0xFF101014), Color(0xFF2C2C36), TextSecondary)
         else       -> Triple(Color(0xFF241D14), Color(0xFF3E2E18), AmberYellow)
@@ -903,7 +901,7 @@ private fun PfRedeemCard(item: RedeemItem, canAfford: Boolean, onRedeem: () -> U
                 modifier = Modifier.height(28.dp),
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (canAfford) AccentRed else Color(0xFF2A1A1A),
+                    containerColor = if (canAfford) AccentRed else Color(0xFF131E33),
                     contentColor = TextPrimary
                 )
             ) {
@@ -922,7 +920,15 @@ private fun PfRedeemCard(item: RedeemItem, canAfford: Boolean, onRedeem: () -> U
 // ─── 4. Promo & Voucher Saya ──────────────────────────────────────────────────
 
 @Composable
-private fun PfVoucherSection(isAktif: Boolean, onTab: (Boolean) -> Unit, onCopy: (String) -> Unit) {
+private fun PfVoucherSection(
+    vouchers: List<UserVoucher>,
+    isAktif: Boolean,
+    onTab: (Boolean) -> Unit,
+    onCopy: (String) -> Unit
+) {
+    val activeVouchers = remember(vouchers) { vouchers.filter { !it.used } }
+    val usedVouchers = remember(vouchers) { vouchers.filter { it.used } }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -949,7 +955,10 @@ private fun PfVoucherSection(isAktif: Boolean, onTab: (Boolean) -> Unit, onCopy:
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf(true to "Active Vouchers (2)", false to "Used History (1)").forEach { (aktif, label) ->
+            listOf(
+                true to "Active Vouchers (${activeVouchers.size})",
+                false to "Used History (${usedVouchers.size})"
+            ).forEach { (aktif, label) ->
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -972,10 +981,47 @@ private fun PfVoucherSection(isAktif: Boolean, onTab: (Boolean) -> Unit, onCopy:
         }
 
         if (isAktif) {
-            PfVoucherActive("DOJOCHAMP", "30% Off Mats & Wraps", "Valid until Nov 30, 2026", onCopy)
-            PfVoucherActive("GEARCASH20", "20% Cashback Apparel & Fightwear", "Min. spend Rp 250,000", onCopy)
+            if (activeVouchers.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BgCard, RoundedCornerShape(12.dp))
+                        .border(1.dp, BgCardBorder, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No active vouchers yet. Redeem Dojo Points above!",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                activeVouchers.forEach { v ->
+                    PfVoucherActive(v.code, v.title, v.expiry, onCopy)
+                }
+            }
         } else {
-            PfVoucherUsed()
+            if (usedVouchers.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BgCard, RoundedCornerShape(12.dp))
+                        .border(1.dp, BgCardBorder, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "No used vouchers yet.",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                usedVouchers.forEach { v ->
+                    PfVoucherActive(v.code, v.title, "Used", onCopy)
+                }
+            }
         }
     }
 }
@@ -997,8 +1043,8 @@ private fun PfVoucherActive(code: String, title: String, expiry: String, onCopy:
         ) {
             Box(
                 Modifier
-                    .background(Color(0xFF291419), RoundedCornerShape(4.dp))
-                    .border(1.dp, Color(0xFF4B2029), RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0A2A3B), RoundedCornerShape(4.dp))
+                    .border(1.dp, Color(0xFF164E63), RoundedCornerShape(4.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
@@ -1123,7 +1169,10 @@ private fun PfVoucherUsed() {
 // ─── 5. Pengaturan Akun & Sensor ─────────────────────────────────────────────
 
 @Composable
-private fun PfSettingsSection() {
+private fun PfSettingsSection(
+    biometricEnabled: Boolean,
+    onOpenSecurity: () -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "ACCOUNT & SENSOR SETTINGS",
@@ -1135,29 +1184,13 @@ private fun PfSettingsSection() {
             softWrap = false
         )
         PfSettingsRow(
-            Icons.Default.Wifi,
-            Color(0xFF21151B),
-            Color(0xFF3E1D27),
-            AccentCoral,
-            "Connect Wearable Sensor",
-            "MediaPipe Ring Sensor v2 active",
-            badge = "Connected 94%"
-        )
-        PfSettingsRow(
-            Icons.Default.Lock,
-            Color(0xFF171B26),
-            Color(0xFF1F2D42),
-            SkyBlue,
-            "Change Password & Biometrics",
-            "Update password and account security"
-        )
-        PfSettingsRow(
-            Icons.Default.HelpOutline,
-            Color(0xFF241D14),
-            Color(0xFF3E2E18),
-            AmberYellow,
-            "FAQ & Dojo Support",
-            "Points guide, warranty claims & manuals"
+            icon = Icons.Default.Lock,
+            iconBg = Color(0xFF171B26),
+            iconBorder = Color(0xFF1F2D42),
+            iconTint = SkyBlue,
+            title = "Change Password & Biometrics",
+            subtitle = "Update password and fingerprint login",
+            onClick = onOpenSecurity
         )
     }
 }
@@ -1170,14 +1203,15 @@ private fun PfSettingsRow(
     iconTint: Color,
     title: String,
     subtitle: String,
-    badge: String? = null
+    badge: String? = null,
+    onClick: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(BgCard, RoundedCornerShape(12.dp))
             .border(1.dp, Color(0xFF202028), RoundedCornerShape(12.dp))
-            .clickable { }
+            .clickable { onClick() }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1270,14 +1304,6 @@ private fun PfLogoutSection(onLogout: () -> Unit) {
                 softWrap = false
             )
         }
-        Text(
-            "DojoPulse v4.1.2",
-            color = TextDim,
-            fontSize = 10.sp,
-            fontFamily = GoogleSans,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 
@@ -1351,11 +1377,11 @@ private fun PfEditDialog(
                         Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFfab4b8))
+                            .background(Color(0xFF22D3EE))
                             .clickable { onPickImage() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.CameraAlt, null, tint = Color(0xFF4A1525), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.CameraAlt, null, tint = Color(0xFF060A12), modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -1377,11 +1403,11 @@ private fun PfEditDialog(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFFfab4b8),
+                                focusedBorderColor = Color(0xFF22D3EE),
                                 unfocusedBorderColor = Color(0xFF333333),
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
-                                cursorColor = Color(0xFFfab4b8)
+                                cursorColor = Color(0xFF22D3EE)
                             )
                         )
                         Spacer(Modifier.height(16.dp))
@@ -1408,13 +1434,13 @@ private fun PfEditDialog(
                         .fillMaxWidth()
                         .height(50.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFfab4b8)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE)),
                     enabled = !isSaving && displayName.isNotBlank()
                 ) {
                     if (isSaving) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color(0xFF4A1525), strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color(0xFF060A12), strokeWidth = 2.dp)
                     } else {
-                        Text("SAVE CHANGES", color = Color(0xFF4A1525), fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("SAVE CHANGES", color = Color(0xFF060A12), fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                 }
             }
@@ -1446,7 +1472,7 @@ fun CropImageDialog(bitmap: Bitmap, onDismiss: () -> Unit, onCropConfirmed: (Bit
                     TextButton(onClick = onDismiss) { Text("Cancel", color = Color.White, fontSize = 16.sp) }
                     Text("ADJUST (1:1)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     TextButton(onClick = { onCropConfirmed(cropSquareBitmap(bitmap, scale, offsetX, offsetY)) }) {
-                        Text("Choose", color = Color(0xFFfab4b8), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Choose", color = Color(0xFF22D3EE), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -1460,7 +1486,7 @@ fun CropImageDialog(bitmap: Bitmap, onDismiss: () -> Unit, onCropConfirmed: (Bit
                     Modifier
                         .size(280.dp)
                         .clipToBounds()
-                        .border(2.dp, Color(0xFFfab4b8), RoundedCornerShape(8.dp))
+                        .border(2.dp, Color(0xFF22D3EE), RoundedCornerShape(8.dp))
                         .background(Color(0xFF1E1E1E))
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, _ ->
@@ -1526,4 +1552,330 @@ fun cropSquareBitmap(source: Bitmap, scale: Float, offsetX: Float, offsetY: Floa
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     canvas.drawBitmap(source, matrix, paint)
     return result
+}
+
+
+// ─── 8. Change Password & Biometrics Dialog ──────────────────────────────────
+
+@Composable
+private fun PfSecurityDialog(
+    auth: FirebaseAuth,
+    biometricEnabled: Boolean,
+    onBiometricChanged: (Boolean) -> Unit,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val user = auth.currentUser
+    val userEmail = user?.email
+    val hasPasswordProvider = remember(user) {
+        user?.providerData?.any { it.providerId == EmailAuthProvider.PROVIDER_ID } == true
+    }
+    val biometricAvailable = remember { BiometricAuthHelper.isBiometricAvailable(context) }
+
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var isUpdating by remember { mutableStateOf(false) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    var isSuccess by remember { mutableStateOf(false) }
+
+    // Optional password prompt when enabling fingerprint login for logged-out sign-in
+    var showBioPasswordPrompt by remember { mutableStateOf(false) }
+    var bioPassword by remember { mutableStateOf("") }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = BgDeep,
+        unfocusedContainerColor = BgDeep,
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary,
+        focusedBorderColor = AccentCoral,
+        unfocusedBorderColor = BgCardBorder,
+        cursorColor = AccentCoral
+    )
+
+    Dialog(onDismissRequest = { if (!isUpdating) onDismiss() }) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgCard, RoundedCornerShape(16.dp))
+                .border(1.dp, BgCardBorder, RoundedCornerShape(16.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Security & Biometrics",
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(
+                    onClick = { if (!isUpdating) onDismiss() },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = TextMuted, modifier = Modifier.size(18.dp))
+                }
+            }
+
+            // ── Fingerprint / Biometrics Toggle ──────────────────────────────
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgDeep, RoundedCornerShape(12.dp))
+                    .border(1.dp, BgCardBorder, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, tint = AccentCoral, modifier = Modifier.size(22.dp))
+                        Column {
+                            Text("Fingerprint Login", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (biometricAvailable) "Unlock & sign in with biometrics"
+                                else "Not available or not enrolled on device",
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = biometricEnabled,
+                        enabled = biometricAvailable && user != null && !isUpdating,
+                        onCheckedChange = { wantEnable ->
+                            if (!wantEnable) {
+                                BiometricAuthHelper.setBiometricEnabled(context, false)
+                                onBiometricChanged(false)
+                                showBioPasswordPrompt = false
+                                statusMsg = "Biometric login disabled."
+                                isSuccess = true
+                            } else {
+                                BiometricAuthHelper.authenticate(
+                                    context = context,
+                                    title = "Enable Fingerprint Login",
+                                    subtitle = "Confirm your fingerprint to enable biometric security",
+                                    onSuccess = {
+                                        BiometricAuthHelper.setBiometricEnabled(context, true)
+                                        onBiometricChanged(true)
+                                        if (hasPasswordProvider && !BiometricAuthHelper.hasSavedCredentials(context)) {
+                                            showBioPasswordPrompt = true
+                                        }
+                                        statusMsg = "Fingerprint login enabled!"
+                                        isSuccess = true
+                                    },
+                                    onError = { err ->
+                                        statusMsg = err
+                                        isSuccess = false
+                                    }
+                                )
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = BgDark,
+                            checkedTrackColor = AccentCoral
+                        )
+                    )
+                }
+
+                if (showBioPasswordPrompt && hasPasswordProvider && !userEmail.isNullOrBlank()) {
+                    HorizontalDivider(color = BgCardBorder)
+                    Text(
+                        "Enter your password once to save it encrypted in Android Keystore for one-tap fingerprint sign-in after logout:",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                    OutlinedTextField(
+                        value = bioPassword,
+                        onValueChange = { bioPassword = it },
+                        placeholder = { Text("Account password", color = TextDim, fontSize = 12.sp) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showBioPasswordPrompt = false },
+                            border = BorderStroke(1.dp, BgCardBorder),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Skip", color = TextMuted, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (bioPassword.isBlank()) return@Button
+                                isUpdating = true
+                                val cred = EmailAuthProvider.getCredential(userEmail, bioPassword)
+                                user?.reauthenticate(cred)?.addOnCompleteListener { task ->
+                                    isUpdating = false
+                                    if (task.isSuccessful) {
+                                        BiometricAuthHelper.saveEncryptedCredentials(context, userEmail, bioPassword)
+                                        showBioPasswordPrompt = false
+                                        bioPassword = ""
+                                        statusMsg = "Fingerprint sign-in credentials saved securely."
+                                        isSuccess = true
+                                    } else {
+                                        statusMsg = task.exception?.localizedMessage ?: "Incorrect password."
+                                        isSuccess = false
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                            modifier = Modifier.weight(1f),
+                            enabled = !isUpdating
+                        ) {
+                            Text("Save", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = BgCardBorder)
+
+            // ── Change Password Section ──────────────────────────────────────
+            Text("Change Password", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+
+            if (user == null) {
+                Text(
+                    "You are currently browsing as a Guest. Sign in with an account to manage your password.",
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            } else if (!hasPasswordProvider || userEmail.isNullOrBlank()) {
+                Text(
+                    "Your account signs in with Google. Password changes are managed through your Google Account settings.",
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            } else {
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { currentPassword = it; statusMsg = null },
+                    label = { Text("Current Password", fontSize = 11.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it; statusMsg = null },
+                    label = { Text("New Password (min 6 chars)", fontSize = 11.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; statusMsg = null },
+                    label = { Text("Confirm New Password", fontSize = 11.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        when {
+                            currentPassword.isBlank() -> {
+                                statusMsg = "Please enter your current password."
+                                isSuccess = false
+                            }
+                            newPassword.length < 6 -> {
+                                statusMsg = "New password must be at least 6 characters."
+                                isSuccess = false
+                            }
+                            newPassword != confirmPassword -> {
+                                statusMsg = "New passwords do not match."
+                                isSuccess = false
+                            }
+                            else -> {
+                                isUpdating = true
+                                statusMsg = null
+                                val cred = EmailAuthProvider.getCredential(userEmail, currentPassword)
+                                user.reauthenticate(cred).addOnCompleteListener { reauthTask ->
+                                    if (!reauthTask.isSuccessful) {
+                                        isUpdating = false
+                                        statusMsg = reauthTask.exception?.localizedMessage ?: "Current password is incorrect."
+                                        isSuccess = false
+                                        return@addOnCompleteListener
+                                    }
+                                    user.updatePassword(newPassword).addOnCompleteListener { updateTask ->
+                                        isUpdating = false
+                                        if (updateTask.isSuccessful) {
+                                            if (BiometricAuthHelper.isBiometricEnabled(context)) {
+                                                BiometricAuthHelper.saveEncryptedCredentials(context, userEmail, newPassword)
+                                            }
+                                            currentPassword = ""
+                                            newPassword = ""
+                                            confirmPassword = ""
+                                            onToast("Password updated successfully!")
+                                            onDismiss()
+                                        } else {
+                                            statusMsg = updateTask.exception?.localizedMessage ?: "Failed to update password."
+                                            isSuccess = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                    enabled = !isUpdating
+                ) {
+                    if (isUpdating) {
+                        CircularProgressIndicator(color = BgDark, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Text("Update Password", color = BgDark, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+
+                TextButton(
+                    onClick = {
+                        isUpdating = true
+                        auth.sendPasswordResetEmail(userEmail).addOnCompleteListener { task ->
+                            isUpdating = false
+                            if (task.isSuccessful) {
+                                statusMsg = "Password reset link sent to $userEmail."
+                                isSuccess = true
+                            } else {
+                                statusMsg = task.exception?.localizedMessage ?: "Failed to send reset email."
+                                isSuccess = false
+                            }
+                        }
+                    },
+                    enabled = !isUpdating,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("Send Password Reset Email Instead", color = AccentCoral, fontSize = 12.sp)
+                }
+            }
+
+            if (statusMsg != null) {
+                Text(
+                    text = statusMsg ?: "",
+                    color = if (isSuccess) EmeraldGreen else Color(0xFFF43F5E),
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
 }

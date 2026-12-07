@@ -14,7 +14,13 @@ import kotlin.math.sqrt
 data class MovementPrediction(
     val label: String,
     val confidence: Float,
-    val allProbabilities: Map<String, Float>
+    val allProbabilities: Map<String, Float>,
+    /**
+     * False when the input is outside what the model was trained on (hips not visible → the
+     * hip-centred normalisation and lower-body angles are garbage). Callers must not trust the
+     * prediction then.
+     */
+    val inDistribution: Boolean = true
 )
 
 class AIPoseMovementClassifier(
@@ -25,6 +31,10 @@ class AIPoseMovementClassifier(
     companion object {
         const val WINDOW_SIZE = 16
         const val FEATURE_DIM = 68
+        /** Velocity features are expressed per 1/30 s so they match training regardless of camera FPS. */
+        const val REFERENCE_FRAME_MS = 1000f / 30f
+        /** Minimum interval between buffered sequence steps so 60 FPS cameras stay aligned to the ~30 FPS window. */
+        private const val MIN_BUFFER_STEP_MS = 25L
 
         private val KEY_LANDMARKS = intArrayOf(
             PoseLandmark.NOSE,            // 0
@@ -46,9 +56,14 @@ class AIPoseMovementClassifier(
     private var interpreter: Interpreter? = null
     private val labels = mutableListOf<String>()
     private val sequenceBuffer = ArrayDeque<FloatArray>(WINDOW_SIZE)
+    private val inputBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(1 * WINDOW_SIZE * FEATURE_DIM * 4).order(ByteOrder.nativeOrder())
+    private var outputArray: Array<FloatArray> = emptyArray()
     private var hasPrevLandmarks = false
     private val prevWristL = FloatArray(3)
     private val prevWristR = FloatArray(3)
+    private var prevTimestampMs = 0L
+    private var lastPrediction: MovementPrediction? = null
 
     init {
         try {
@@ -69,6 +84,7 @@ class AIPoseMovementClassifier(
                 }
             }
         }
+        outputArray = Array(1) { FloatArray(labels.size) }
     }
 
     private fun loadModel() {
@@ -85,7 +101,12 @@ class AIPoseMovementClassifier(
         interpreter = Interpreter(modelByteBuffer, options)
     }
 
-    fun processPose(pose: Pose, imageWidth: Int = 0, imageHeight: Int = 0): MovementPrediction? {
+    fun processPose(
+        pose: Pose,
+        imageWidth: Int = 0,
+        imageHeight: Int = 0,
+        timestampMs: Long = System.currentTimeMillis()
+    ): MovementPrediction? {
         val lShoulder = pose.getPoseLandmark(PoseLandmark.LEFT_SHOULDER)
         val rShoulder = pose.getPoseLandmark(PoseLandmark.RIGHT_SHOULDER)
         val lWrist = pose.getPoseLandmark(PoseLandmark.LEFT_WRIST)
@@ -106,26 +127,54 @@ class AIPoseMovementClassifier(
             1f
         }
 
-        val isFramedTooClose = avgShoulderY > 0.68f
+        val isFramedTooClose = avgShoulderY > 0.85f
 
-        // Check if hands are present and elevated (not resting in lap / off-screen)
-        val isLeftWristInFrame = lWrist != null && lWristLikelihood >= 0.40f && lWrist.position.y < (heightF * 0.90f)
-        val isRightWristInFrame = rWrist != null && rWristLikelihood >= 0.40f && rWrist.position.y < (heightF * 0.90f)
+        // Check if hands are present and elevated (not resting off-screen)
+        val isLeftWristInFrame = lWrist != null && lWristLikelihood >= 0.40f && lWrist.position.y < (heightF * 0.97f)
+        val isRightWristInFrame = rWrist != null && rWristLikelihood >= 0.40f && rWrist.position.y < (heightF * 0.97f)
 
         // If framed too close or neither hand is actively in boxing view:
         // athlete is not in boxing stance, output Idle with high confidence
         if (isFramedTooClose || (!isLeftWristInFrame && !isRightWristInFrame)) {
+            // Drop stale frames so the next window is a contiguous clip, not a mix of old and new motion.
+            reset()
             val defaultProbMap = labels.associateWith { label ->
                 if (label.equals("Idle", ignoreCase = true) || label.contains("Idle")) 0.99f else 0.001f
             }
             return MovementPrediction(
                 label = "Idle",
                 confidence = 0.99f,
-                allProbabilities = defaultProbMap
+                allProbabilities = defaultProbMap,
+                inDistribution = false
             )
         }
 
-        val features = extractFeatures(pose, imageWidth, imageHeight)
+        val widthF = if (imageWidth > 0) imageWidth.toFloat() else 1f
+        fun inBounds(lm: PoseLandmark?): Boolean = lm != null && lm.inFrameLikelihood >= 0.45f &&
+                lm.position.x in 0f..widthF && lm.position.y in 0f..heightF
+
+        val lHip = pose.getPoseLandmark(PoseLandmark.LEFT_HIP)
+        val rHip = pose.getPoseLandmark(PoseLandmark.RIGHT_HIP)
+        val lKnee = pose.getPoseLandmark(PoseLandmark.LEFT_KNEE)
+        val rKnee = pose.getPoseLandmark(PoseLandmark.RIGHT_KNEE)
+        val hipsVisible = inBounds(lHip) && inBounds(rHip)
+        val kneesVisible = inBounds(lKnee) || inBounds(rKnee)
+        val fullBodyVisible = hipsVisible && kneesVisible
+
+        if (hasPrevLandmarks) {
+            val dt = timestampMs - prevTimestampMs
+            if (dt < 0L) {
+                reset()
+            } else if (dt > 250L) {
+                // Discontinuity (app pause / camera drop): restart a clean contiguous 16-frame window.
+                reset()
+            } else if (dt < MIN_BUFFER_STEP_MS) {
+                // On 60 FPS cameras, throttle sequence buffer pushes so 16 frames still span ~0.53 s.
+                return lastPrediction
+            }
+        }
+
+        val features = extractFeatures(pose, imageWidth, imageHeight, timestampMs)
         if (sequenceBuffer.size >= WINDOW_SIZE) {
             sequenceBuffer.removeFirst()
         }
@@ -135,10 +184,7 @@ class AIPoseMovementClassifier(
             return null
         }
 
-        val inputBuffer = ByteBuffer.allocateDirect(1 * WINDOW_SIZE * FEATURE_DIM * 4).apply {
-            order(ByteOrder.nativeOrder())
-            rewind()
-        }
+        inputBuffer.rewind()
 
         for (frameFeatures in sequenceBuffer) {
             for (value in frameFeatures) {
@@ -146,7 +192,6 @@ class AIPoseMovementClassifier(
             }
         }
 
-        val outputArray = Array(1) { FloatArray(labels.size) }
         interpreter?.run(inputBuffer, outputArray)
 
         val probabilities = outputArray[0]
@@ -162,26 +207,30 @@ class AIPoseMovementClassifier(
             }
         }
 
-        return MovementPrediction(
+        val pred = MovementPrediction(
             label = labels[maxIndex],
             confidence = maxConf,
-            allProbabilities = probMap
+            allProbabilities = probMap,
+            inDistribution = fullBodyVisible
         )
+        lastPrediction = pred
+        return pred
     }
 
-    private fun extractFeatures(pose: Pose, imageWidth: Int, imageHeight: Int): FloatArray {
+    private fun extractFeatures(pose: Pose, imageWidth: Int, imageHeight: Int, timestampMs: Long): FloatArray {
         val features = FloatArray(FEATURE_DIM)
 
         val widthF = if (imageWidth > 0) imageWidth.toFloat() else 1f
         val heightF = if (imageHeight > 0) imageHeight.toFloat() else 1f
 
-        // Convert 33 landmarks to normalized [0, 1] coordinate space matching MediaPipe Python
+        // Convert 33 landmarks to isotropic width-normalized coordinates matching to_isotropic() in Python
+        // so 3D angles, torso scale, and velocities are aspect-ratio invariant (4:3 CameraX vs 9:16 video).
         val pts = Array(33) { FloatArray(3) }
         for (idx in 0 until 33) {
             val lm = pose.getPoseLandmark(idx)
             if (lm != null) {
                 pts[idx][0] = lm.position.x / widthF
-                pts[idx][1] = lm.position.y / heightF
+                pts[idx][1] = lm.position.y / widthF
                 pts[idx][2] = lm.position3D.z / widthF
             }
         }
@@ -261,15 +310,18 @@ class AIPoseMovementClassifier(
         features[cursor++] = (lW[1] - rW[1]) / scale
         features[cursor++] = (lW[2] - rW[2]) / scale
 
-        // 6. Instantaneous wrist velocities (normalized by scale)
-        if (hasPrevLandmarks) {
-            features[cursor++] = (lW[0] - prevWristL[0]) / scale
-            features[cursor++] = (lW[1] - prevWristL[1]) / scale
-            features[cursor++] = (lW[2] - prevWristL[2]) / scale
+        // 6. Wrist velocities (normalized by scale), expressed per 1/30 s so that a 15 fps phone and the
+        //    30 fps training videos produce the same magnitudes for the same physical speed.
+        val dtMs = (timestampMs - prevTimestampMs).toFloat()
+        if (hasPrevLandmarks && dtMs > 0f && dtMs <= 250f) {
+            val k = REFERENCE_FRAME_MS / dtMs
+            features[cursor++] = (lW[0] - prevWristL[0]) / scale * k
+            features[cursor++] = (lW[1] - prevWristL[1]) / scale * k
+            features[cursor++] = (lW[2] - prevWristL[2]) / scale * k
 
-            features[cursor++] = (rW[0] - prevWristR[0]) / scale
-            features[cursor++] = (rW[1] - prevWristR[1]) / scale
-            features[cursor++] = (rW[2] - prevWristR[2]) / scale
+            features[cursor++] = (rW[0] - prevWristR[0]) / scale * k
+            features[cursor++] = (rW[1] - prevWristR[1]) / scale * k
+            features[cursor++] = (rW[2] - prevWristR[2]) / scale * k
         } else {
             features[cursor++] = 0f
             features[cursor++] = 0f
@@ -287,6 +339,7 @@ class AIPoseMovementClassifier(
         prevWristR[0] = rW[0]
         prevWristR[1] = rW[1]
         prevWristR[2] = rW[2]
+        prevTimestampMs = timestampMs
         hasPrevLandmarks = true
 
         return features
@@ -313,6 +366,7 @@ class AIPoseMovementClassifier(
     fun reset() {
         sequenceBuffer.clear()
         hasPrevLandmarks = false
+        lastPrediction = null
     }
 
     fun close() {

@@ -81,54 +81,51 @@ private fun TabScaffold(
 fun ProgresScreen(onNavigate: (String) -> Unit = {}, onNextCourse: () -> Unit = {}) {
     // ── Collect live data from repository ──
     val sessions by TrainingRepository.sessions.collectAsState()
+    val goalPunches by TrainingRepository.dailyGoalPunches.collectAsState()
     val stats = remember(sessions) { TrainingRepository.weeklyStats() }
+    val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
 
-    // Weight tracking: derive from sessions (simulated drift for display)
-    val baseWeight = 72.5f
-    val weightDelta = if (sessions.isEmpty()) 0f else -(sessions.takeLast(7).size * 0.17f)
-    val currentWeight = baseWeight + weightDelta
-    val weightChange  = weightDelta
+    // Exercise tracking: derive from weekly session durations
+    val exerciseMinutes = if (stats.totalDurationSeconds > 0) (stats.totalDurationSeconds / 60).coerceAtLeast(1) else 0
+    val exerciseSessions = stats.workoutsThisWeek
 
     // Build line chart values from weekly session durations (normalised)
     val chartValues: List<Float> = if (sessions.size >= 2) {
         val last8 = sessions.takeLast(8)
         val maxVal = last8.maxOf { it.durationSeconds }.coerceAtLeast(1)
         last8.map { 1f - (it.durationSeconds.toFloat() / maxVal).coerceIn(0.1f, 1f) }
+    } else if (sessions.size == 1) {
+        listOf(0.85f, 0.5f)
     } else {
-        listOf(0.72f, 0.66f, 0.7f, 0.58f, 0.52f, 0.46f, 0.4f, 0.3f)
+        List(8) { 1f }
     }
 
-    val accuracyLabel = if (stats.avgFormScore > 0) "${stats.avgFormScore}.0%" else "88.4%"
-    val velocityLabel = if (stats.peakVelocityMs > 0f) "${"%.1f".format(stats.peakVelocityMs)} m/s" else "24.5 m/s"
-    val energyTotal   = if (stats.totalStrikes > 0) stats.totalStrikes * 3 else 2_350  // ~3 Cal / punch
-    val targetPunches = if (sessions.isNotEmpty()) sessions.last().totalStrikes else 6_842
-    val goalPunches   = 10_000
-    val targetProgress = (targetPunches.toFloat() / goalPunches).coerceIn(0f, 1f)
+    val formScoreLabel = "${stats.avgFormScore}%"
+    val strikesLabel   = "%,d".format(stats.totalStrikes)
+    val energyTotal    = stats.totalStrikes * 3  // ~3 Cal / punch
+    val targetPunches  = todayPunches
+    val targetProgress = (targetPunches.toFloat() / goalPunches.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     // Bar chart: weekly daily totals
     val barLabels = listOf("M", "T", "W", "T", "F", "S", "S")
-    val barValues = if (stats.weeklyBarValues.any { it > 0f }) stats.weeklyBarValues
-                    else listOf(0.28f, 0.34f, 0.8f, 0.3f, 1f, 0.5f, 0.2f)
-    val barHighlight = if (stats.weeklyBarHighlights.isNotEmpty()) stats.weeklyBarHighlights
-                       else setOf(2, 4)
+    val barValues = stats.weeklyBarValues
+    val barHighlight = stats.weeklyBarHighlights
 
-    TabScaffold("progres", onNavigate, "Progress", "This Week") {
-        // Weight Tracking card
+    TabScaffold("progres", onNavigate, "Progress") {
+        // Exercise Tracking card
         DojoCard {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MonoLabel("WEIGHT TRACKING", size = 9)
-                val changeSign = if (weightChange <= 0f) "↓" else "↑"
-                val changeAbs  = kotlin.math.abs(weightChange)
+                MonoLabel("EXERCISE TRACKING", size = 9)
                 MonoLabel(
-                    "$changeSign ${"%.1f".format(changeAbs)} kg",
+                    "↑ $exerciseSessions sessions",
                     size = 9, color = Dojo.Red, bold = true
                 )
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("${"%.1f".format(currentWeight)}", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("$exerciseMinutes", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(4.dp))
-                MonoLabel("kg", size = 11, modifier = Modifier.padding(bottom = 4.dp))
+                MonoLabel("min", size = 11, modifier = Modifier.padding(bottom = 4.dp))
             }
             Spacer(Modifier.height(8.dp))
             LineChart(values = chartValues, modifier = Modifier.fillMaxWidth().height(72.dp))
@@ -136,9 +133,8 @@ fun ProgresScreen(onNavigate: (String) -> Unit = {}, onNextCourse: () -> Unit = 
 
         // Stats tiles
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("ACCURACY",   accuracyLabel,  Modifier.weight(1f))
-            StatTile("VELOCITY",   velocityLabel,  Modifier.weight(1f), valueColor = Dojo.Red)
-            StatTile("FATIGUE",    if (stats.avgFormScore >= 70) "Normal" else "High", Modifier.weight(1f))
+            StatTile("FORM SCORE", formScoreLabel, Modifier.weight(1f))
+            StatTile("STRIKES",    strikesLabel,   Modifier.weight(1f), valueColor = Dojo.Red)
         }
 
         // Energy burned card
@@ -204,26 +200,31 @@ fun AktivitasScreen(onNavigate: (String) -> Unit = {}, onStartTraining: () -> Un
     val todayIndex = ((todayDow + 5) % 7) // Mon=0..Sun=6
 
     // Last session stats for activity ring
-    val lastSession = sessions.lastOrNull()
-    val punchCount  = lastSession?.totalStrikes ?: 6_842
-    val goalPunch   = 10_000
-    val ringProgress = (punchCount.toFloat() / goalPunch).coerceIn(0f, 1f)
-    val achieved = ringProgress >= 1f
+    val goalPunch   by TrainingRepository.dailyGoalPunches.collectAsState()
+    val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
+    val lastSession  = sessions.lastOrNull()
+    val punchCount   = todayPunches
+    val ringProgress = (punchCount.toFloat() / goalPunch.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val achieved     = ringProgress >= 1f
 
     // Distance/Impact/Active from last session
-    val distanceKm  = lastSession?.let { "%.1f".format(it.totalStrikes * 0.00077f) } ?: "5.3"
-    val impactKg    = lastSession?.let { it.totalStrikes * 3 / 10 } ?: 486
+    val distanceKm  = lastSession?.let { "%.1f".format(it.totalStrikes * 0.00077f) } ?: "0.0"
+    val impactKg    = lastSession?.let { it.totalStrikes * 3 / 10 } ?: 0
     val activeLabel = lastSession?.let {
         val h = it.durationSeconds / 3600; val m = (it.durationSeconds % 3600) / 60
         if (h > 0) "${h}h ${"%02d".format(m)}m" else "${m}m"
-    } ?: "1h 08m"
+    } ?: "0m"
 
-    // Heart rate line chart — varies by formScore (simulate)
+    // Heart rate line chart — varies by formScore (or flat baseline when no sessions)
     val hrBase = lastSession?.let { (it.formScore * 0.6f + 50f) / 160f } ?: 0.5f
-    val hrValues = listOf(hrBase, hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase,
-                          hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase, hrBase)
-                        .map { it.coerceIn(0.05f, 1f) }
-    val avgHr = lastSession?.let { (it.formScore * 0.6f + 50f).toInt() } ?: 86
+    val hrValues = if (lastSession != null) {
+        listOf(hrBase, hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase,
+               hrBase, hrBase, hrBase * 0.3f, hrBase * 1.8f, hrBase, hrBase)
+            .map { it.coerceIn(0.05f, 1f) }
+    } else {
+        List(12) { 0.85f }
+    }
+    val avgHr = lastSession?.let { (it.formScore * 0.6f + 50f).toInt() } ?: 0
 
     TabScaffold("aktivitas", onNavigate, "Activity") {
         // Week strip
@@ -321,15 +322,15 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
     }
 
     // ── Colour tokens (local) ──
-    val BgDark       = Color(0xFF0F0F11)
-    val BgCard       = Color(0xFF141419)
-    val BgCardBorder = Color(0xFF23232C)
-    val BgDeep       = Color(0xFF0F0F13)
-    val AccentRed    = Color(0xFFE63946)
-    val AccentCoral  = Color(0xFFFF4D4F)
-    val TextPrim     = Color.White
-    val TextSec      = Color(0xFFA0A0B0)
-    val TextMut      = Color(0xFF7E7E8C)
+    val BgDark       = Color(0xFF060A12)
+    val BgCard       = Color(0xFF0D1524)
+    val BgCardBorder = Color(0xFF1D2D4A)
+    val BgDeep       = Color(0xFF080E1A)
+    val AccentRed    = Color(0xFF00B8D4)
+    val AccentCoral  = Color(0xFF22D3EE)
+    val TextPrim     = Color(0xFFF1F5F9)
+    val TextSec      = Color(0xFF94A3B8)
+    val TextMut      = Color(0xFF64748B)
     val Emerald      = Color(0xFF34D399)
     val Amber        = Color(0xFFFBBF24)
     val Sky          = Color(0xFF38BDF8)
@@ -371,15 +372,6 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Notification icon
-                            Box(
-                                modifier = Modifier.size(36.dp).clip(CircleShape)
-                                    .background(Color(0xFF16161C))
-                                    .border(1.dp, Color(0xFF262630), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Notifications, contentDescription = "Notifications", tint = TextSec, modifier = Modifier.size(18.dp))
-                            }
                             // Settings icon
                             Box(
                                 modifier = Modifier.size(36.dp).clip(CircleShape)
@@ -701,9 +693,7 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
                         Text("ACCOUNT & SENSOR SETTINGS", color = TextPrim, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         data class SRow(val icon: androidx.compose.ui.graphics.vector.ImageVector, val iconBg: Color, val iconBrd: Color, val iconTint: Color, val title: String, val sub: String, val badge: String? = null)
                         listOf(
-                            SRow(Icons.Default.Wifi,  Color(0xFF21151B), Color(0xFF3E1D27), AccentCoral, "Connect Wearable Sensor", "MediaPipe Ring Sensor v2 active", "Connected 94%"),
-                            SRow(Icons.Default.Lock,  Color(0xFF171B26), Color(0xFF1F2D42), Sky,         "Change Password & Biometrics",  "Update fighter HUD credentials"),
-                            SRow(Icons.Default.Help,  Color(0xFF241D14), Color(0xFF3E2E18), Amber,       "FAQ & Dojo Support",            "Points guide, warranty claims & manuals")
+                            SRow(Icons.Default.Lock,  Color(0xFF171B26), Color(0xFF1F2D42), Sky,         "Change Password & Biometrics",  "Update fighter HUD credentials")
                         ).forEach { s ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().background(BgCard, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF202028), RoundedCornerShape(12.dp)).clickable { }.padding(12.dp),
@@ -754,12 +744,6 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
                             Spacer(Modifier.width(8.dp))
                             Text("LOG OUT", color = AccentCoral, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
-                        Text(
-                            "DojoPulse v4.1.2",
-                            color = TextMut,
-                            fontSize = 10.sp,
-                            fontFamily = GoogleSans
-                        )
                     }
                     Spacer(Modifier.height(8.dp))
                 }

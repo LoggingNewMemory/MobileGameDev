@@ -20,14 +20,15 @@ import amba.dojo.pulse.ui.theme.GoogleSans
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 
-private val CkBgDark       = Color(0xFF0F0F11)
-private val CkBgCard       = Color(0xFF141419)
-private val CkBorder       = Color(0xFF23232C)
-private val CkRed          = Color(0xFFE63946)
-private val CkTextPrimary  = Color.White
-private val CkTextSec      = Color(0xFFD4D4D8)
-private val CkTextMuted    = Color(0xFFA1A1AA)
+private val CkBgDark       = Color(0xFF060A12)
+private val CkBgCard       = Color(0xFF0D1524)
+private val CkBorder       = Color(0xFF1D2D4A)
+private val CkRed          = Color(0xFF00B8D4)
+private val CkTextPrimary  = Color(0xFFF1F5F9)
+private val CkTextSec      = Color(0xFFCBD5E1)
+private val CkTextMuted    = Color(0xFF94A3B8)
 private val CkAmber        = Color(0xFFFBBF24)
 
 data class CartItem(
@@ -42,20 +43,26 @@ data class CartItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CartScreen(
+    viewModel: MarketViewModel = viewModel(),
     onNavigateBack: () -> Unit,
     onCheckout: () -> Unit
 ) {
-    var cartItems by remember {
-        mutableStateOf(
-            listOf(
-                CartItem("1", "DojoPulse Pro Striking Gloves 14oz", "Gloves", 689_000, 1, "BEST SELLER"),
-                CartItem("2", "Smart Biometric Combat Wraps", "Wraps", 189_000, 1, "AI VISION MARKER")
-            )
+    val cartEntries by viewModel.cart.collectAsState()
+
+    // Map CartEntry → CartItem for the existing UI helpers below
+    val cartItems: List<CartItem> = cartEntries.map { entry ->
+        CartItem(
+            id       = entry.product.id,
+            name     = entry.product.name,
+            category = entry.product.category,
+            price    = entry.product.price.toInt(),
+            quantity = entry.quantity,
+            badge    = entry.product.badge
         )
     }
 
-    val subtotal = cartItems.sumOf { it.price * it.quantity }
-    val shipping = if (subtotal >= 500_000) 0 else 25_000
+    val subtotal    = cartItems.sumOf { it.price * it.quantity }
+    val shipping    = if (subtotal >= 500_000) 0 else 25_000
     val totalAmount = subtotal + shipping
 
     Scaffold(
@@ -203,7 +210,7 @@ fun CartScreen(
                             fontFamily = GoogleSans,
                             fontWeight = FontWeight.Bold
                         )
-                        TextButton(onClick = { cartItems = emptyList() }) {
+                        TextButton(onClick = { viewModel.clearCart() }) {
                             Text("Clear Cart", color = CkRed, fontSize = 12.sp)
                         }
                     }
@@ -211,14 +218,8 @@ fun CartScreen(
                     cartItems.forEach { item ->
                         CartItemCard(
                             item = item,
-                            onQuantityChanged = { newQty ->
-                                cartItems = cartItems.map {
-                                    if (it.id == item.id) it.copy(quantity = newQty) else it
-                                }.filter { it.quantity > 0 }
-                            },
-                            onRemove = {
-                                cartItems = cartItems.filter { it.id != item.id }
-                            }
+                            onQuantityChanged = { newQty -> viewModel.updateQuantity(item.id, newQty) },
+                            onRemove = { viewModel.removeFromCart(item.id) }
                         )
                     }
 

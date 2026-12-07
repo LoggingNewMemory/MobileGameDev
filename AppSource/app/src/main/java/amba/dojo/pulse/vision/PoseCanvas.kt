@@ -22,12 +22,14 @@ fun PoseCanvas(
         val srcWidth = telemetry.imageWidth.toFloat().coerceAtLeast(1f)
         val srcHeight = telemetry.imageHeight.toFloat().coerceAtLeast(1f)
 
-        val scaleX = size.width / srcWidth
-        val scaleY = size.height / srcHeight
+        // Match PreviewView.ScaleType.FILL_CENTER: uniform scale to cover canvas, centered.
+        val scale = maxOf(size.width / srcWidth, size.height / srcHeight)
+        val offsetX = (size.width - srcWidth * scale) / 2f
+        val offsetY = (size.height - srcHeight * scale) / 2f
 
         fun mapPoint(point: PosePoint): Offset {
             val rawX = if (isFrontCamera) (srcWidth - point.x) else point.x
-            return Offset(rawX * scaleX, point.y * scaleY)
+            return Offset(rawX * scale + offsetX, point.y * scale + offsetY)
         }
 
         fun drawBone(startType: Int, endType: Int, color: Color, strokeWidth: Float = 6f) {
@@ -55,10 +57,10 @@ fun PoseCanvas(
             }
         }
 
-        val boneColor = Color(0xAAFFB3BA)
-        val torsoColor = Color(0x888B4A5B)
-        val accentColor = Color(0xFFFF4081)
-        val jointColor = Color.White
+        val boneColor = Color(0xCC22D3EE)
+        val torsoColor = Color(0x880891B2)
+        val accentColor = Color(0xFF00E5FF)
+        val jointColor = Color(0xFFF1F5F9)
 
         // Shoulders & Torso
         drawBone(PoseLandmark.LEFT_SHOULDER, PoseLandmark.RIGHT_SHOULDER, torsoColor, 8f)
@@ -91,8 +93,11 @@ fun PoseCanvas(
             drawJoint(jointType, jointColor, 6f)
         }
 
+        val leftWristColor = if (telemetry.leftArmTracked) Color(0xFF4CAF50) else Color(0x889E9E9E)
+        val rightWristColor = if (telemetry.rightArmTracked) Color(0xFF4CAF50) else Color(0x889E9E9E)
+
         // Highlight active wrists with larger glowing circles
-        drawJoint(PoseLandmark.LEFT_WRIST, accentColor, 12f)
-        drawJoint(PoseLandmark.RIGHT_WRIST, accentColor, 12f)
+        drawJoint(PoseLandmark.LEFT_WRIST, leftWristColor, 12f)
+        drawJoint(PoseLandmark.RIGHT_WRIST, rightWristColor, 12f)
     }
 }
