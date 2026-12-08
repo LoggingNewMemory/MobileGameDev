@@ -197,6 +197,13 @@ object TrainingRepository {
                     _dailyGoalPunches.value = cloudGoal
                     prefs.edit { putInt(keyGoal(uid), cloudGoal) }
                 }
+                val cloudRuns = snap.getLong("programSessions")?.toInt()
+                val cloudXp = snap.getLong("programPoints")?.toInt()
+                if (cloudRuns != null && cloudXp != null && cloudRuns > _programProgress.value.sessions) {
+                    val cloudProgram = ProgramProgress(cloudRuns, cloudXp)
+                    _programProgress.value = cloudProgram
+                    persistProgramLocal(uid, cloudProgram)
+                }
             }
         }
 
@@ -464,7 +471,6 @@ object TrainingRepository {
             points = prefs.getInt(keyProgramPoints(uid), 0)
         )
     }
-
 
     private fun persistSessionsLocal(uid: String, sessions: List<TrainingSession>) {
         if (!initialized) return
