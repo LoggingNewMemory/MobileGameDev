@@ -283,5 +283,5 @@ object PresetExercises {
         return DAILY_PROGRAM.first { it.dayOfWeek == today }
     }
 
-    val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
+    val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
