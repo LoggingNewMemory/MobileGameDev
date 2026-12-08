@@ -316,7 +316,8 @@ object PresetExercises {
     private val PROGRAM: List<List<Pair<Technique, Int>>> = listOf(
         listOf(UPPERCUTS to 10),
         listOf(UPPERCUTS to 12, JABS to 10),
-        listOf(UPPERCUTS to 12, JABS to 12, CROSSES to 10)
+        listOf(UPPERCUTS to 12, JABS to 12, CROSSES to 10),
+        listOf(JABS to 10, CROSSES to 10, LEFT_HOOKS to 10)
     )
 
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
