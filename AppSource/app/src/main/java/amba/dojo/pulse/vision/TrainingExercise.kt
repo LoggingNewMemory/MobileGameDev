@@ -300,5 +300,9 @@ object PresetExercises {
         "Jabs", "Snap the lead hand straight out and back to guard.", Color(0xFF64B5F6)
     ) { it == PunchType.JAB }
 
+    private val CROSSES = Technique(
+        "Crosses", "Rotate the hips and drive the rear hand straight.", Color(0xFFFFB74D)
+    ) { it == PunchType.STRIKE }
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
