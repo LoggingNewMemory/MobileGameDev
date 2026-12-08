@@ -20,7 +20,8 @@ data class TrainingExerciseRoutine(
     val subtitle: String,
     val description: String,
     val steps: List<ExerciseStep>,
-    val dayOfWeek: Int? = null
+    val dayOfWeek: Int? = null,
+    val pointsPerRep: Int = 0
 )
 
 object PresetExercises {
