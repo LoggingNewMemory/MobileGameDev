@@ -183,5 +183,19 @@ object PresetExercises {
         matches = ::isUppercut
     )
 
+    val DAY_TUESDAY = day(
+        dayOfWeek = Calendar.TUESDAY,
+        code = "SYS.DAY-02",
+        name = "Tuesday Jabs",
+        reps = 20,
+        punchName = "Jabs",
+        instruction = "Extend the lead arm to 160-178 degrees and snap back to guard.",
+        pointsPerRep = 3,
+        angleMin = 160.0,
+        angleMax = 178.0,
+        badgeColor = Color(0xFF64B5F6),
+        matches = { it == PunchType.JAB }
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
