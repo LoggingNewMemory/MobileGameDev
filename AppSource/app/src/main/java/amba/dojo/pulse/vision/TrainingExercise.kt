@@ -24,7 +24,8 @@ data class TrainingExerciseRoutine(
     val pointsPerRep: Int = 0,
     val targetAngleMin: Double = 0.0,
     val targetAngleMax: Double = 0.0,
-    val guardMinAngle: Double = 75.0
+    val guardMinAngle: Double = 75.0,
+    val repsPerScoringUnit: Int = 1
 )
 
 object PresetExercises {
