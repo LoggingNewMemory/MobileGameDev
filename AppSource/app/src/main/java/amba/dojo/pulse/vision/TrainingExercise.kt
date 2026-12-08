@@ -296,5 +296,9 @@ object PresetExercises {
         "Uppercuts", "Bend the elbow and drive up from the hips to chin height.", Color(0xFFFFB3BA)
     ) { it == PunchType.LEFT_UPPERCUT || it == PunchType.RIGHT_UPPERCUT }
 
+    private val JABS = Technique(
+        "Jabs", "Snap the lead hand straight out and back to guard.", Color(0xFF64B5F6)
+    ) { it == PunchType.JAB }
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
