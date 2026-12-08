@@ -26,7 +26,10 @@ data class TrainingExerciseRoutine(
     val targetAngleMax: Double = 0.0,
     val guardMinAngle: Double = 75.0,
     val repsPerScoringUnit: Int = 1
-)
+) {
+    val targetReps: Int get() = steps.sumOf { it.targetCount }
+    val baseMaxPoints: Int get() = targetReps / repsPerScoringUnit * pointsPerRep
+}
 
 object PresetExercises {
     /**
