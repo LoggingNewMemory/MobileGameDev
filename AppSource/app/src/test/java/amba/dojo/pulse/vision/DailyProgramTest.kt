@@ -33,11 +33,6 @@ class DailyProgramTest {
     }
 
     @Test
-    fun dailyDrillsFollowTheOriginalDrills() {
-        assertEquals(PresetExercises.DAILY_PROGRAM, PresetExercises.ALL_ROUTINES.drop(2))
-    }
-
-    @Test
     fun firstDayOnlyAsksForAFewUppercuts() {
         assertEquals(listOf(10 to "Uppercuts"), targets(level = 1, day = 1))
     }
@@ -61,5 +56,15 @@ class DailyProgramTest {
         PresetExercises.dailyProgram(1).zip(PresetExercises.dailyProgram(2)).forEach { (easy, hard) ->
             assertTrue(hard.targetReps > easy.targetReps)
         }
+    }
+
+    @Test
+    fun routineListIsTheProgramThenTheOriginalDrills() {
+        val routines = PresetExercises.routinesFor(3)
+        assertEquals(PresetExercises.dailyProgram(3).map { it.id }, routines.take(7).map { it.id })
+        assertEquals(
+            listOf(PresetExercises.DRILL_PRECISION_COMBO, PresetExercises.DRILL_HOOKS_BURNOUT),
+            routines.drop(7)
+        )
     }
 }

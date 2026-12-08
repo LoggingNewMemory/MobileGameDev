@@ -349,5 +349,9 @@ object PresetExercises {
         )
     }
 
-    val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
+    /** Everything the training screen can cycle through: program days first, so index = day - 1. */
+    fun routinesFor(level: Int): List<TrainingExerciseRoutine> =
+        dailyProgram(level) + listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
+
+    val ALL_ROUTINES = routinesFor(1)
 }
