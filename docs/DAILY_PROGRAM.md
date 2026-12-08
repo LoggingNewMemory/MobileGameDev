@@ -1,19 +1,27 @@
-# Daily Boxing Program
+# 7-Day Boxing Program
 
-One drill per weekday, defined in `PresetExercises` (`vision/TrainingExercise.kt`).
-Cycle the drill button on the training screen to reach them; they follow the two original drills.
+The training screen opens on your current program day. "Ganti Drill" cycles through
+all seven days, then the two original drills.
 
-| Day | Drill | Points | Elbow angle | Base max |
-|-----|-------|--------|-------------|----------|
-| Monday | 32 uppercuts | 4 per rep | 75-105 | 128 |
-| Tuesday | 20 jabs | 3 per rep | 160-178 | 60 |
-| Wednesday | 35 uppercuts | 5 per rep | 75-105 | 175 |
-| Thursday | 25 crosses | 4 per rep | 160-178 | 100 |
-| Friday | 28 hooks | 5 per rep | 85-100 | 140 |
-| Saturday | 15 jab-cross combos (30 reps) | 6 per combo | 160-178 | 90 |
-| Sunday | 18 jabs | 2 per rep | 160-178 | 36 |
+Level 1 targets:
 
-Every drill expects a guard angle of at least 75 degrees.
+| Day | Punches |
+|-----|---------|
+| 1 | 10 uppercuts |
+| 2 | 12 uppercuts, 10 jabs |
+| 3 | 12 uppercuts, 12 jabs, 10 crosses |
+| 4 | 10 jabs, 10 crosses, 10 left hooks |
+| 5 | 10 left hooks, 10 right hooks, 15 uppercuts |
+| 6 | 10 each of jabs, crosses, left hooks, right hooks, uppercuts |
+| 7 | 15 jabs |
 
-The points and angle values are stored on each routine. The training screen does not
-score or check them yet.
+## Progression
+
+- Pressing **Finish Training** after landing at least one punch moves you to the next day.
+  After day 7 it starts again at day 1.
+- The Dojo Points earned in those sessions raise your level: one level per 100 points,
+  up to level 10. Spending points on vouchers does not lower it.
+- Each level adds a quarter of the level 1 reps (level 5 is double, level 10 is 3.25 times).
+
+There is no form or angle check. Punches are counted by the existing detector.
+Progress is saved per account; guest progress stays on the device.
