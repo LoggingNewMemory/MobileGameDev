@@ -125,5 +125,46 @@ object PresetExercises {
         )
     )
 
+    /**
+     * 7-day boxing program, one drill per weekday.
+     * Angles are elbow angles in degrees; points are base points before any bonus.
+     */
+    private fun day(
+        dayOfWeek: Int,
+        code: String,
+        name: String,
+        reps: Int,
+        punchName: String,
+        instruction: String,
+        pointsPerRep: Int,
+        angleMin: Double,
+        angleMax: Double,
+        badgeColor: Color,
+        matches: (PunchType) -> Boolean,
+        repsPerScoringUnit: Int = 1
+    ) = TrainingExerciseRoutine(
+        id = "daily_$dayOfWeek",
+        name = name,
+        code = code,
+        subtitle = "TARGET: $reps ${punchName.uppercase()}",
+        description = instruction,
+        steps = listOf(
+            ExerciseStep(
+                id = "daily_${dayOfWeek}_step",
+                title = "Do $reps $punchName",
+                targetCount = reps,
+                targetPunchName = punchName,
+                instruction = instruction,
+                badgeColor = badgeColor,
+                matches = matches
+            )
+        ),
+        dayOfWeek = dayOfWeek,
+        pointsPerRep = pointsPerRep,
+        targetAngleMin = angleMin,
+        targetAngleMax = angleMax,
+        repsPerScoringUnit = repsPerScoringUnit
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
