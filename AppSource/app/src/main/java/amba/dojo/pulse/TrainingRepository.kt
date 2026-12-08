@@ -3,6 +3,7 @@ package amba.dojo.pulse
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import amba.dojo.pulse.vision.ProgramProgress
 import amba.dojo.pulse.vision.TrainingTelemetry
 import androidx.core.content.edit
 import com.google.firebase.auth.FirebaseAuth
@@ -80,6 +81,7 @@ object TrainingRepository {
     private const val TAG          = "TrainingRepository"
     private const val PREFS_NAME   = "dojo_training_prefs"
     private const val MAX_SESSIONS = 60
+    private const val GUEST_ID     = "guest"
 
     private lateinit var prefs: SharedPreferences
     private var initialized = false
@@ -109,6 +111,9 @@ object TrainingRepository {
     private val _dailyGoalPunches = MutableStateFlow(10_000)
     val dailyGoalPunches: StateFlow<Int> = _dailyGoalPunches.asStateFlow()
 
+    private val _programProgress = MutableStateFlow(ProgramProgress())
+    val programProgress: StateFlow<ProgramProgress> = _programProgress.asStateFlow()
+
     // ── Init ─────────────────────────────────────────────────────────────────
     fun init(context: Context) {
         if (initialized) return
@@ -128,6 +133,8 @@ object TrainingRepository {
     private fun bindUser(uid: String?) {
         detachListeners()
         currentUid = uid
+        // Guests have no account, so their program progress stays on the device
+        _programProgress.value = loadProgramLocal(uid ?: GUEST_ID)
 
         if (uid == null) {
             _sessions.value = emptyList()
@@ -423,6 +430,17 @@ object TrainingRepository {
     private fun keyPoints(uid: String)   = "points_$uid"
     private fun keyVouchers(uid: String) = "vouchers_json_$uid"
     private fun keyGoal(uid: String)     = "goal_$uid"
+    private fun keyProgramRuns(uid: String)   = "program_sessions_$uid"
+    private fun keyProgramPoints(uid: String) = "program_points_$uid"
+
+    private fun loadProgramLocal(uid: String): ProgramProgress {
+        if (!initialized) return ProgramProgress()
+        return ProgramProgress(
+            sessions = prefs.getInt(keyProgramRuns(uid), 0),
+            points = prefs.getInt(keyProgramPoints(uid), 0)
+        )
+    }
+
 
     private fun persistSessionsLocal(uid: String, sessions: List<TrainingSession>) {
         if (!initialized) return
