@@ -225,5 +225,19 @@ object PresetExercises {
         matches = { it == PunchType.STRIKE }
     )
 
+    val DAY_FRIDAY = day(
+        dayOfWeek = Calendar.FRIDAY,
+        code = "SYS.DAY-05",
+        name = "Friday Hooks",
+        reps = 28,
+        punchName = "Hooks",
+        instruction = "Hold the elbow at 85-100 degrees and turn through the punch.",
+        pointsPerRep = 5,
+        angleMin = 85.0,
+        angleMax = 100.0,
+        badgeColor = Color(0xFFBA68C8),
+        matches = { it == PunchType.LEFT_HOOK || it == PunchType.RIGHT_HOOK }
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
