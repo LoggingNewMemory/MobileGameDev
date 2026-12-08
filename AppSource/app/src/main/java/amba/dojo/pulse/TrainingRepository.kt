@@ -290,6 +290,10 @@ object TrainingRepository {
         val newPoints = _points.value + earnedPoints
         _points.value = newPoints
 
+        val program = _programProgress.value.afterSession(telemetry.totalStrikes, earnedPoints)
+        _programProgress.value = program
+        persistProgramLocal(currentUid ?: GUEST_ID, program)
+
         val uid = currentUid ?: return
         persistSessionsLocal(uid, updated)
         prefs.edit { putInt(keyPoints(uid), newPoints) }
@@ -432,6 +436,14 @@ object TrainingRepository {
     private fun keyGoal(uid: String)     = "goal_$uid"
     private fun keyProgramRuns(uid: String)   = "program_sessions_$uid"
     private fun keyProgramPoints(uid: String) = "program_points_$uid"
+
+    private fun persistProgramLocal(uid: String, program: ProgramProgress) {
+        if (!initialized) return
+        prefs.edit {
+            putInt(keyProgramRuns(uid), program.sessions)
+            putInt(keyProgramPoints(uid), program.points)
+        }
+    }
 
     private fun loadProgramLocal(uid: String): ProgramProgress {
         if (!initialized) return ProgramProgress()
