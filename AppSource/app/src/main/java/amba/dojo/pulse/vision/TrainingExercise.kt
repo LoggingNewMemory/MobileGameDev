@@ -312,5 +312,10 @@ object PresetExercises {
         "Right Hooks", "Turn off the rear foot and swing the right arm across.", Color(0xFF81C784)
     ) { it == PunchType.RIGHT_HOOK }
 
+    /** Level 1 targets for each day. */
+    private val PROGRAM: List<List<Pair<Technique, Int>>> = listOf(
+        listOf(UPPERCUTS to 10)
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
