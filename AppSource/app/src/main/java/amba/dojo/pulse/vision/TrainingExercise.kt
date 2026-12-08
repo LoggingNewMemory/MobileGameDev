@@ -323,5 +323,8 @@ object PresetExercises {
         listOf(JABS to 15)
     )
 
+    /** Each level adds a quarter of the level 1 reps. */
+    private fun repsAt(level: Int, baseReps: Int): Int = baseReps + baseReps * (level - 1) / 4
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
