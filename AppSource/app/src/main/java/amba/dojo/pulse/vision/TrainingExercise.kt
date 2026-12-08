@@ -268,5 +268,15 @@ object PresetExercises {
         matches = { it == PunchType.JAB }
     )
 
+    val DAILY_PROGRAM = listOf(
+        DAY_MONDAY,
+        DAY_TUESDAY,
+        DAY_WEDNESDAY,
+        DAY_THURSDAY,
+        DAY_FRIDAY,
+        DAY_SATURDAY,
+        DAY_SUNDAY
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
