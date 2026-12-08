@@ -300,6 +300,7 @@ object TrainingRepository {
 
         uploadSession(uid, session)
         updateCloudPoints(uid, newPoints)
+        updateCloudProgram(uid, program)
     }
 
     // ── Redeem Dojo Points for a voucher ─────────────────────────────────────
@@ -374,6 +375,17 @@ object TrainingRepository {
         firestore.collection("users").document(uid)
             .set(payload, SetOptions.merge())
             .addOnFailureListener { e -> Log.w(TAG, "Failed to update points: ${e.message}") }
+    }
+
+    private fun updateCloudProgram(uid: String, program: ProgramProgress) {
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "programSessions" to program.sessions,
+            "programPoints" to program.points
+        )
+        firestore.collection("users").document(uid)
+            .set(payload, SetOptions.merge())
+            .addOnFailureListener { e -> Log.w(TAG, "Failed to update program: ${e.message}") }
     }
 
     // ── Today's punches ──────────────────────────────────────────────────────
