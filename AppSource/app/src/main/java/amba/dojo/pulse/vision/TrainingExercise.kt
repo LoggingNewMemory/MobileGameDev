@@ -21,7 +21,9 @@ data class TrainingExerciseRoutine(
     val description: String,
     val steps: List<ExerciseStep>,
     val dayOfWeek: Int? = null,
-    val pointsPerRep: Int = 0
+    val pointsPerRep: Int = 0,
+    val targetAngleMin: Double = 0.0,
+    val targetAngleMax: Double = 0.0
 )
 
 object PresetExercises {
