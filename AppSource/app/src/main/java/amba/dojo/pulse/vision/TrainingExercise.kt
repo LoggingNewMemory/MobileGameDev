@@ -308,5 +308,9 @@ object PresetExercises {
         "Left Hooks", "Swing the left arm across at chin level.", Color(0xFFBA68C8)
     ) { it == PunchType.LEFT_HOOK }
 
+    private val RIGHT_HOOKS = Technique(
+        "Right Hooks", "Turn off the rear foot and swing the right arm across.", Color(0xFF81C784)
+    ) { it == PunchType.RIGHT_HOOK }
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
