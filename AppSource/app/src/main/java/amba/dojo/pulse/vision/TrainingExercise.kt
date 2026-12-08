@@ -278,5 +278,10 @@ object PresetExercises {
         DAY_SUNDAY
     )
 
+    fun forToday(calendar: Calendar = Calendar.getInstance()): TrainingExerciseRoutine {
+        val today = calendar.get(Calendar.DAY_OF_WEEK)
+        return DAILY_PROGRAM.first { it.dayOfWeek == today }
+    }
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
