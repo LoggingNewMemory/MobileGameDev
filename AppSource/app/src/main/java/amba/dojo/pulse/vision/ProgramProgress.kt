@@ -10,6 +10,10 @@ data class ProgramProgress(val sessions: Int = 0, val points: Int = 0) {
 
     val level: Int get() = (points / POINTS_PER_LEVEL + 1).coerceAtMost(MAX_LEVEL)
 
+    /** A session with no punches does not count. */
+    fun afterSession(strikes: Int, earnedPoints: Int): ProgramProgress =
+        if (strikes <= 0) this else ProgramProgress(sessions + 1, points + earnedPoints)
+
     companion object {
         const val DAYS = 7
         const val POINTS_PER_LEVEL = 100
