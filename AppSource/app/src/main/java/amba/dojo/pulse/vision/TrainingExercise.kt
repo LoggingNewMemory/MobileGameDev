@@ -197,5 +197,19 @@ object PresetExercises {
         matches = { it == PunchType.JAB }
     )
 
+    val DAY_WEDNESDAY = day(
+        dayOfWeek = Calendar.WEDNESDAY,
+        code = "SYS.DAY-03",
+        name = "Wednesday Uppercuts",
+        reps = 35,
+        punchName = "Uppercuts",
+        instruction = "Alternate hands with the elbow bent 75-105 degrees.",
+        pointsPerRep = 5,
+        angleMin = 75.0,
+        angleMax = 105.0,
+        badgeColor = Color(0xFF4FC3F7),
+        matches = ::isUppercut
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
