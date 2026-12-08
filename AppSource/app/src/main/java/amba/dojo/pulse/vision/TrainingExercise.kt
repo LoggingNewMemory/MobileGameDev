@@ -292,5 +292,9 @@ object PresetExercises {
         val matches: (PunchType) -> Boolean
     )
 
+    private val UPPERCUTS = Technique(
+        "Uppercuts", "Bend the elbow and drive up from the hips to chin height.", Color(0xFFFFB3BA)
+    ) { it == PunchType.LEFT_UPPERCUT || it == PunchType.RIGHT_UPPERCUT }
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
