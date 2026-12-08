@@ -283,5 +283,14 @@ object PresetExercises {
         return DAILY_PROGRAM.first { it.dayOfWeek == today }
     }
 
+    // ---- 7-day program: techniques build up over the days, reps grow with the level ----
+
+    private class Technique(
+        val name: String,
+        val instruction: String,
+        val badgeColor: Color,
+        val matches: (PunchType) -> Boolean
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
