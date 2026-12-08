@@ -239,5 +239,20 @@ object PresetExercises {
         matches = { it == PunchType.LEFT_HOOK || it == PunchType.RIGHT_HOOK }
     )
 
+    val DAY_SATURDAY = day(
+        dayOfWeek = Calendar.SATURDAY,
+        code = "SYS.DAY-06",
+        name = "Saturday Jab-Cross",
+        reps = 30,
+        punchName = "Jab-Cross Reps",
+        instruction = "15 combos: jab then cross, each arm extended to 160-178 degrees.",
+        pointsPerRep = 6,
+        angleMin = 160.0,
+        angleMax = 178.0,
+        badgeColor = Color(0xFF81C784),
+        matches = { it == PunchType.JAB || it == PunchType.STRIKE },
+        repsPerScoringUnit = 2
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
