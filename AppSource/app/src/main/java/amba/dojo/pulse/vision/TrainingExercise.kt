@@ -18,16 +18,9 @@ data class TrainingExerciseRoutine(
     val code: String,
     val subtitle: String,
     val description: String,
-    val steps: List<ExerciseStep>,
-    val dayOfWeek: Int? = null,
-    val pointsPerRep: Int = 0,
-    val targetAngleMin: Double = 0.0,
-    val targetAngleMax: Double = 0.0,
-    val guardMinAngle: Double = 75.0,
-    val repsPerScoringUnit: Int = 1
+    val steps: List<ExerciseStep>
 ) {
     val targetReps: Int get() = steps.sumOf { it.targetCount }
-    val baseMaxPoints: Int get() = targetReps / repsPerScoringUnit * pointsPerRep
 }
 
 object PresetExercises {
