@@ -326,5 +326,28 @@ object PresetExercises {
     /** Each level adds a quarter of the level 1 reps. */
     private fun repsAt(level: Int, baseReps: Int): Int = baseReps + baseReps * (level - 1) / 4
 
+    fun dailyProgram(level: Int): List<TrainingExerciseRoutine> = PROGRAM.mapIndexed { index, targets ->
+        val day = index + 1
+        TrainingExerciseRoutine(
+            id = "program_day_$day",
+            name = "Program Day $day",
+            code = "SYS.DAY-0$day",
+            subtitle = "DAY $day • LEVEL $level",
+            description = targets.joinToString { it.first.name },
+            steps = targets.mapIndexed { stepIndex, (technique, baseReps) ->
+                val reps = repsAt(level, baseReps)
+                ExerciseStep(
+                    id = "program_day_${day}_step_${stepIndex + 1}",
+                    title = "Do $reps ${technique.name}",
+                    targetCount = reps,
+                    targetPunchName = technique.name,
+                    instruction = technique.instruction,
+                    badgeColor = technique.badgeColor,
+                    matches = technique.matches
+                )
+            }
+        )
+    }
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
 }
