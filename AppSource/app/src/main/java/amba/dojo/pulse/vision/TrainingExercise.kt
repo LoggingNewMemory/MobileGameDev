@@ -166,5 +166,8 @@ object PresetExercises {
         repsPerScoringUnit = repsPerScoringUnit
     )
 
+    private fun isUppercut(type: PunchType): Boolean =
+        type == PunchType.LEFT_UPPERCUT || type == PunchType.RIGHT_UPPERCUT
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
