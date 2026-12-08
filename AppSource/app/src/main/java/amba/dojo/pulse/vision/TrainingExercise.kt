@@ -169,5 +169,19 @@ object PresetExercises {
     private fun isUppercut(type: PunchType): Boolean =
         type == PunchType.LEFT_UPPERCUT || type == PunchType.RIGHT_UPPERCUT
 
+    val DAY_MONDAY = day(
+        dayOfWeek = Calendar.MONDAY,
+        code = "SYS.DAY-01",
+        name = "Monday Uppercuts",
+        reps = 32,
+        punchName = "Uppercuts",
+        instruction = "Keep the elbow bent 75-105 degrees and drive up from the hips.",
+        pointsPerRep = 4,
+        angleMin = 75.0,
+        angleMax = 105.0,
+        badgeColor = Color(0xFFFFB3BA),
+        matches = ::isUppercut
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
