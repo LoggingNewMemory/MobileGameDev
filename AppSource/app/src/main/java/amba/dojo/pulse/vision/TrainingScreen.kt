@@ -1,5 +1,6 @@
 package amba.dojo.pulse.vision
 
+import amba.dojo.pulse.TrainingRepository
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,8 +80,11 @@ fun TrainingScreen(
     val classifier = remember { PunchClassifier(FighterStance.ORTHODOX, aiClassifier) }
 
     // Guided Dummy Training Routine State
-    var selectedRoutineIndex by remember { mutableIntStateOf(0) }
-    val currentRoutine = PresetExercises.ALL_ROUTINES[selectedRoutineIndex]
+    // Open on the fighter's current program day, with reps scaled to their level
+    val program = remember { TrainingRepository.programProgress.value }
+    val routines = remember { PresetExercises.routinesFor(program.level) }
+    var selectedRoutineIndex by remember { mutableIntStateOf(program.day - 1) }
+    val currentRoutine = routines[selectedRoutineIndex]
     var currentStepIndex by remember { mutableIntStateOf(0) }
     var currentStepCount by remember { mutableIntStateOf(0) }
     var lastRecordedStrikes by remember { mutableIntStateOf(0) }
@@ -156,7 +160,7 @@ fun TrainingScreen(
                                         if (updated.totalStrikes > lastRecordedStrikes) {
                                             lastRecordedStrikes = updated.totalStrikes
                                             // This analyzer is created once, so read the selected drill here
-                                            val routine = PresetExercises.ALL_ROUTINES[selectedRoutineIndex]
+                                            val routine = routines[selectedRoutineIndex]
                                             if (!isRoutineFinished && currentStepIndex < routine.steps.size) {
                                                 val step = routine.steps[currentStepIndex]
                                                 if (step.matches(updated.lastDetectedPunch)) {
@@ -284,11 +288,11 @@ fun TrainingScreen(
             isRoutineFinished = isRoutineFinished,
             stepNoticeMessage = stepNoticeMessage,
             onCycleRoutine = {
-                selectedRoutineIndex = (selectedRoutineIndex + 1) % PresetExercises.ALL_ROUTINES.size
+                selectedRoutineIndex = (selectedRoutineIndex + 1) % routines.size
                 currentStepIndex = 0
                 currentStepCount = 0
                 isRoutineFinished = false
-                stepNoticeMessage = "DRILL SWITCHED TO: ${PresetExercises.ALL_ROUTINES[(selectedRoutineIndex)].name.uppercase()}"
+                stepNoticeMessage = "DRILL SWITCHED TO: ${routines[selectedRoutineIndex].name.uppercase()}"
             },
             onResetRoutine = {
                 currentStepIndex = 0
