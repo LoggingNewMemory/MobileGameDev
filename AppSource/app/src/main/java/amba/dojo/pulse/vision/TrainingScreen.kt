@@ -155,15 +155,17 @@ fun TrainingScreen(
                                         // Progress tracking for guided training exercise
                                         if (updated.totalStrikes > lastRecordedStrikes) {
                                             lastRecordedStrikes = updated.totalStrikes
-                                            if (!isRoutineFinished && currentStepIndex < currentRoutine.steps.size) {
-                                                val step = currentRoutine.steps[currentStepIndex]
+                                            // This analyzer is created once, so read the selected drill here
+                                            val routine = PresetExercises.ALL_ROUTINES[selectedRoutineIndex]
+                                            if (!isRoutineFinished && currentStepIndex < routine.steps.size) {
+                                                val step = routine.steps[currentStepIndex]
                                                 if (step.matches(updated.lastDetectedPunch)) {
                                                     val newCount = currentStepCount + 1
                                                     if (newCount >= step.targetCount) {
-                                                        if (currentStepIndex + 1 < currentRoutine.steps.size) {
+                                                        if (currentStepIndex + 1 < routine.steps.size) {
                                                             currentStepIndex++
                                                             currentStepCount = 0
-                                                            stepNoticeMessage = "DRILL STEP COMPLETE! NEXT: ${currentRoutine.steps[currentStepIndex].title.uppercase()}"
+                                                            stepNoticeMessage = "DRILL STEP COMPLETE! NEXT: ${routine.steps[currentStepIndex].title.uppercase()}"
                                                         } else {
                                                             currentStepCount = step.targetCount
                                                             isRoutineFinished = true
