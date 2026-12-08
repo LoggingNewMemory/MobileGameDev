@@ -211,5 +211,19 @@ object PresetExercises {
         matches = ::isUppercut
     )
 
+    val DAY_THURSDAY = day(
+        dayOfWeek = Calendar.THURSDAY,
+        code = "SYS.DAY-04",
+        name = "Thursday Crosses",
+        reps = 25,
+        punchName = "Crosses",
+        instruction = "Rotate the hips and extend the rear arm to 160-178 degrees.",
+        pointsPerRep = 4,
+        angleMin = 160.0,
+        angleMax = 178.0,
+        badgeColor = Color(0xFFFFB74D),
+        matches = { it == PunchType.STRIKE }
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
