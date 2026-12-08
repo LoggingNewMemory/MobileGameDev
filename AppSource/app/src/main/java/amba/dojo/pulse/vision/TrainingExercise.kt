@@ -254,5 +254,19 @@ object PresetExercises {
         repsPerScoringUnit = 2
     )
 
+    val DAY_SUNDAY = day(
+        dayOfWeek = Calendar.SUNDAY,
+        code = "SYS.DAY-07",
+        name = "Sunday Recovery Jabs",
+        reps = 18,
+        punchName = "Jabs",
+        instruction = "Light and relaxed: extend to 160-178 degrees and keep the guard up.",
+        pointsPerRep = 2,
+        angleMin = 160.0,
+        angleMax = 178.0,
+        badgeColor = Color(0xFF90CAF9),
+        matches = { it == PunchType.JAB }
+    )
+
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }
