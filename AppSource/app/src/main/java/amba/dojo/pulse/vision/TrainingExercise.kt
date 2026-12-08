@@ -319,7 +319,8 @@ object PresetExercises {
         listOf(UPPERCUTS to 12, JABS to 12, CROSSES to 10),
         listOf(JABS to 10, CROSSES to 10, LEFT_HOOKS to 10),
         listOf(LEFT_HOOKS to 10, RIGHT_HOOKS to 10, UPPERCUTS to 15),
-        listOf(JABS to 10, CROSSES to 10, LEFT_HOOKS to 10, RIGHT_HOOKS to 10, UPPERCUTS to 10)
+        listOf(JABS to 10, CROSSES to 10, LEFT_HOOKS to 10, RIGHT_HOOKS to 10, UPPERCUTS to 10),
+        listOf(JABS to 15)
     )
 
     val ALL_ROUTINES = listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + DAILY_PROGRAM
