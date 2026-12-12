@@ -145,7 +145,7 @@ private fun ActivityOverviewCard(stats: WeeklyStats) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OverviewRow("Sessions", "${stats.workoutsThisWeek}/7")
                 OverviewRow("Calories", "%,d / 2,400".format(calories))
-                OverviewRow("Mat Time", stats.matTimeLabel)
+                OverviewRow("Train Time", stats.trainTimeLabel)
             }
         }
     }

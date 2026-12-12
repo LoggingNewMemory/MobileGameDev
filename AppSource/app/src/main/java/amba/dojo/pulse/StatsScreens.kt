@@ -100,7 +100,6 @@ fun ProgresScreen(onNavigate: (String) -> Unit = {}) {
         List(8) { 1f }
     }
 
-    val formScoreLabel = "${stats.avgFormScore}%"
     val strikesLabel   = "%,d".format(stats.totalStrikes)
     val energyTotal    = stats.totalStrikes * 3  // ~3 Cal / punch
     val targetPunches  = todayPunches
@@ -131,11 +130,8 @@ fun ProgresScreen(onNavigate: (String) -> Unit = {}) {
             LineChart(values = chartValues, modifier = Modifier.fillMaxWidth().height(72.dp))
         }
 
-        // Stats tiles
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("FORM SCORE", formScoreLabel, Modifier.weight(1f))
-            StatTile("STRIKES",    strikesLabel,   Modifier.weight(1f), valueColor = Dojo.Red)
-        }
+        // Strikes stat tile
+        StatTile("STRIKES", strikesLabel, Modifier.fillMaxWidth(), valueColor = Dojo.Red)
 
         // Energy burned card
         DojoCard {
@@ -406,30 +402,6 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(AccentCoral))
                                         Text("DOJO MUAY THAI HQ", color = TextSec, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(14.dp))
-                            androidx.compose.material3.HorizontalDivider(color = Color(0xFF1D1D26), thickness = 1.dp)
-                            Spacer(Modifier.height(14.dp))
-
-                            // Telemetry grid
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    Triple("Workouts", "5/7", TextPrim),
-                                    Triple("Form Score", "88%", AccentCoral),
-                                    Triple("Mat Time", "4h 25m", TextPrim)
-                                ).forEach { (label, value, vColor) ->
-                                    Column(
-                                        modifier = Modifier.weight(1f)
-                                            .background(BgDeep, RoundedCornerShape(10.dp))
-                                            .border(1.dp, Color(0xFF1F1F28), RoundedCornerShape(10.dp))
-                                            .padding(10.dp)
-                                    ) {
-                                        Text(label, color = TextMut, fontSize = 10.sp, letterSpacing = 0.5.sp)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(value, color = vColor, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                                     }
                                 }
                             }

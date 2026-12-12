@@ -64,7 +64,7 @@ data class WeeklyStats(
     val weeklyBarValues: List<Float>,
     val weeklyBarHighlights: Set<Int>  // indeks bar dengan nilai tertinggi
 ) {
-    val matTimeLabel: String get() {
+    val trainTimeLabel: String get() {
         val h = totalDurationSeconds / 3600
         val m = (totalDurationSeconds % 3600) / 60
         return if (h > 0) "${h}h ${m}m" else "${m}m"

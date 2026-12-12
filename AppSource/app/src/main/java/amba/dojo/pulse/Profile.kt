@@ -141,8 +141,6 @@ fun ProfileScreen(
     var showCrop      by remember { mutableStateOf(false) }
     val points        by TrainingRepository.points.collectAsState()
     val vouchers      by TrainingRepository.vouchers.collectAsState()
-    val sessions      by TrainingRepository.sessions.collectAsState()
-    val weeklyStats   = remember(sessions) { TrainingRepository.weeklyStats() }
     var tabAktif      by remember { mutableStateOf(true) }
     var showEdit      by remember { mutableStateOf(false) }
     var showSecurity  by remember { mutableStateOf(false) }
@@ -200,7 +198,7 @@ fun ProfileScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    PfIdentityCard(userId, displayName, email, avatarBitmap, weeklyStats) { showEdit = true }
+                    PfIdentityCard(userId, displayName, email, avatarBitmap) { showEdit = true }
 
                     if (!MainActivity.hideFrontendOnlyUi) {
                         PfPointsCard(
@@ -389,7 +387,7 @@ private fun PfNavIcon(icon: ImageVector, desc: String) {
     }
 }
 
-// ─── 1. Fighter Identity Master Card & Telemetry ─────────────────────────────
+// ─── 1. Fighter Identity Master Card ─────────────────────────────────────────
 
 @Composable
 private fun PfIdentityCard(
@@ -397,7 +395,6 @@ private fun PfIdentityCard(
     displayName: String,
     email: String,
     avatarBitmap: Bitmap?,
-    stats: WeeklyStats,
     onEdit: () -> Unit
 ) {
     val shortId = "DP-${userId.take(5).uppercase()}"
@@ -478,70 +475,6 @@ private fun PfIdentityCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = Dojo.Divider)
-            Spacer(Modifier.height(14.dp))
-
-            // Quick Telemetry Stats Metric Blocks (3 columns)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PfStatBox("WORKOUTS", "${stats.workoutsThisWeek}/7", "sessions", TextPrimary, Modifier.weight(1f))
-                PfStatBox("FORM SCORE", "${stats.avgFormScore}%", "", AccentCoral, Modifier.weight(1f))
-                PfStatBox("MAT TIME", stats.matTimeLabel, "", TextPrimary, Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun PfStatBox(
-    label: String,
-    value: String,
-    unit: String,
-    valueColor: Color,
-    modifier: Modifier
-) {
-    Column(
-        modifier = modifier
-            .background(BgDeep, RoundedCornerShape(12.dp))
-            .border(1.dp, Dojo.Border, RoundedCornerShape(12.dp))
-            .padding(horizontal = 9.dp, vertical = 10.dp)
-    ) {
-        Text(
-            label,
-            color = TextMuted,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.3.sp,
-            maxLines = 1,
-            softWrap = false
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                value,
-                color = valueColor,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false
-            )
-            if (unit.isNotEmpty()) {
-                Text(
-                    unit,
-                    color = TextDim,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(bottom = 2.dp)
-                )
             }
         }
     }
