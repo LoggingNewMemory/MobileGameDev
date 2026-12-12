@@ -25,18 +25,18 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-val BgSurface = Color(0xFF060A12)
-val SurfaceLow = Color(0xFF0D1524)
-val SurfaceContainer = Color(0xFF131E33)
-val SurfaceHigh = Color(0xFF1D2D4A)
-val Primary = Color(0xFF22D3EE)
-val PrimaryContainer = Color(0xFF0A2A3B)
-val Secondary = Color(0xFF67E8F9)
-val SecondaryContainer = Color(0xFF164E63)
-val OnSurface = Color(0xFFF1F5F9)
-val OnSurfaceVar = Color(0xFF94A3B8)
-val ErrorColor = Color(0xFFF43F5E)
-val OutlineVar = Color(0xFF1D2D4A)
+val BgSurface: Color get() = Dojo.Bg
+val SurfaceLow: Color get() = Dojo.Surface
+val SurfaceContainer: Color get() = Dojo.SurfaceAlt
+val SurfaceHigh: Color get() = Dojo.Border
+val Primary: Color get() = Dojo.CyanSoft
+val PrimaryContainer: Color get() = Dojo.CyanDeep
+val Secondary: Color get() = Dojo.Cyan
+val SecondaryContainer: Color get() = Dojo.CyanDeep
+val OnSurface: Color get() = Dojo.Text
+val OnSurfaceVar: Color get() = Dojo.Muted
+val ErrorColor: Color get() = Dojo.Magenta
+val OutlineVar: Color get() = Dojo.Border
 
 @Composable
 fun ArenasScreen(

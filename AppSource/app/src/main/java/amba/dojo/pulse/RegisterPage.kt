@@ -48,7 +48,7 @@ fun RegisterPage(onRegisterSuccess: () -> Unit, onNavigateToLogin: () -> Unit) {
     val context = LocalContext.current
     val backgroundColor = Dojo.Bg
     val buttonColor = Dojo.Red
-    val textColor = Color.White
+    val textColor = Dojo.Text
 
     val clientId = stringResource(id = R.string.default_web_client_id)
 
@@ -269,13 +269,13 @@ fun RegisterPage(onRegisterSuccess: () -> Unit, onNavigateToLogin: () -> Unit) {
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
-                        color = textColor,
+                        color = Dojo.OnPrimary,
                         modifier = Modifier.size(24.dp)
                     )
                 } else {
                     Text(
                         text = "CREATE ACCOUNT",
-                        color = textColor,
+                        color = Dojo.OnPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         fontFamily = GoogleSans
@@ -289,7 +289,7 @@ fun RegisterPage(onRegisterSuccess: () -> Unit, onNavigateToLogin: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "Already have an account? ",
-                    color = Color.LightGray,
+                    color = Dojo.Muted,
                     fontSize = 14.sp,
                     fontFamily = GoogleSans
                 )

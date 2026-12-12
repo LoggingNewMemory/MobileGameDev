@@ -10,12 +10,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,25 +37,117 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import amba.dojo.pulse.MainActivity
 
-/** DojoPulse "AR cyber-dojo" design tokens matching the poster palette. */
+data class DojoPalette(
+    val bg: Color,
+    val surface: Color,
+    val surfaceAlt: Color,
+    val border: Color,
+    val cyan: Color,
+    val cyanSoft: Color,
+    val cyanDeep: Color,
+    val magenta: Color,
+    val magentaDeep: Color,
+    val text: Color,
+    val secondaryText: Color,
+    val muted: Color,
+    val dim: Color,
+    val amber: Color,
+    val emerald: Color,
+    val sky: Color,
+    val deepBg: Color,
+    val softBorder: Color,
+    val divider: Color,
+    val iconBg: Color,
+    val iconBorder: Color,
+    val onPrimary: Color
+)
+
+private val DojoPulsePalette = DojoPalette(
+    bg = Color(0xFF060A12),
+    surface = Color(0xFF0D1524),
+    surfaceAlt = Color(0xFF131E33),
+    border = Color(0xFF1D2D4A),
+    cyan = Color(0xFF00B8D4),
+    cyanSoft = Color(0xFF22D3EE),
+    cyanDeep = Color(0xFF0A2A3B),
+    magenta = Color(0xFFE11D48),
+    magentaDeep = Color(0xFF2B1222),
+    text = Color(0xFFF1F5F9),
+    secondaryText = Color(0xFFCBD5E1),
+    muted = Color(0xFF94A3B8),
+    dim = Color(0xFF64748B),
+    amber = Color(0xFFFFB74D),
+    emerald = Color(0xFF34D399),
+    sky = Color(0xFF38BDF8),
+    deepBg = Color(0xFF080E1A),
+    softBorder = Color(0xFF202028),
+    divider = Color(0xFF1E1E28),
+    iconBg = Color(0xFF171B26),
+    iconBorder = Color(0xFF1F2D42),
+    onPrimary = Color.White
+)
+
+private val MaterialUIPalette = DojoPalette(
+    bg = Color(0xFFF7F9FC),
+    surface = Color(0xFFFFFFFF),
+    surfaceAlt = Color(0xFFEEF2F8),
+    border = Color(0xFFDDE3EC),
+    cyan = Color(0xFF1A73E8),
+    cyanSoft = Color(0xFF1557B0),
+    cyanDeep = Color(0xFFD3E3FD),
+    magenta = Color(0xFFD93025),
+    magentaDeep = Color(0xFFFCE8E6),
+    text = Color(0xFF1F1F1F),
+    secondaryText = Color(0xFF44474E),
+    muted = Color(0xFF5F6368),
+    dim = Color(0xFF747775),
+    amber = Color(0xFFE37400),
+    emerald = Color(0xFF1E8E3E),
+    sky = Color(0xFF1A73E8),
+    deepBg = Color(0xFFE8EDF5),
+    softBorder = Color(0xFFDDE3EC),
+    divider = Color(0xFFE2E7F0),
+    iconBg = Color(0xFFE8F0FE),
+    iconBorder = Color(0xFFD2E3FC),
+    onPrimary = Color.White
+)
+
+/** Theme-aware design tokens for DojoPulse and MaterialUI themes. */
 object Dojo {
-    val Bg = Color(0xFF060A12)
-    val Surface = Color(0xFF0D1524)
-    val SurfaceAlt = Color(0xFF131E33)
-    val Border = Color(0xFF1D2D4A)
-    val Cyan = Color(0xFF00B8D4)
-    val CyanSoft = Color(0xFF22D3EE)
-    val CyanDeep = Color(0xFF0A2A3B)
-    val Magenta = Color(0xFFE11D48)
-    val MagentaDeep = Color(0xFF2B1222)
+    private val palette: DojoPalette
+        get() = when (ThemeManager.currentTheme) {
+            AppTheme.DojoPulse -> DojoPulsePalette
+            AppTheme.MaterialUI -> MaterialUIPalette
+        }
+
+    val isMaterial: Boolean get() = ThemeManager.isMaterialUI
+
+    val Bg: Color get() = palette.bg
+    val Surface: Color get() = palette.surface
+    val SurfaceAlt: Color get() = palette.surfaceAlt
+    val Border: Color get() = palette.border
+    val Cyan: Color get() = palette.cyan
+    val CyanSoft: Color get() = palette.cyanSoft
+    val CyanDeep: Color get() = palette.cyanDeep
+    val Magenta: Color get() = palette.magenta
+    val MagentaDeep: Color get() = palette.magentaDeep
     // Primary accent aliases (kept for compatibility across screens)
-    val Red = Cyan
-    val RedSoft = CyanSoft
-    val RedDeep = CyanDeep
-    val Text = Color(0xFFF1F5F9)
-    val Muted = Color(0xFF94A3B8)
-    val Dim = Color(0xFF64748B)
-    val Amber = Color(0xFFFFB74D)
+    val Red: Color get() = palette.cyan
+    val RedSoft: Color get() = palette.cyanSoft
+    val RedDeep: Color get() = palette.cyanDeep
+    val Text: Color get() = palette.text
+    val SecondaryText: Color get() = palette.secondaryText
+    val Muted: Color get() = palette.muted
+    val Dim: Color get() = palette.dim
+    val Amber: Color get() = palette.amber
+    val Emerald: Color get() = palette.emerald
+    val Sky: Color get() = palette.sky
+    val DeepBg: Color get() = palette.deepBg
+    val SoftBorder: Color get() = palette.softBorder
+    val Divider: Color get() = palette.divider
+    val IconBg: Color get() = palette.iconBg
+    val IconBorder: Color get() = palette.iconBorder
+    val OnPrimary: Color get() = palette.onPrimary
     val Mono = GoogleSans
     val Sans = GoogleSans
 }
@@ -72,8 +167,8 @@ fun MonoLabel(
         color = color,
         fontFamily = Dojo.Mono,
         fontSize = size.sp,
-        letterSpacing = 0.8.sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal
+        letterSpacing = if (Dojo.isMaterial) 0.5.sp else 0.8.sp,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium
     )
 }
 
@@ -84,13 +179,28 @@ fun DojoCard(
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
-    val base = modifier
-        .clip(shape)
-        .background(Dojo.Surface)
-        .border(BorderStroke(1.dp, Dojo.Border), shape)
-    val clickable = if (onClick != null) base.clickable { onClick() } else base
-    Column(modifier = clickable.padding(padding), content = content)
+    if (Dojo.isMaterial) {
+        val shape = RoundedCornerShape(16.dp)
+        Surface(
+            modifier = modifier.then(
+                if (onClick != null) Modifier.clip(shape).clickable { onClick() } else Modifier
+            ),
+            shape = shape,
+            color = Dojo.Surface,
+            border = BorderStroke(1.dp, Dojo.Border),
+            shadowElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.padding(padding), content = content)
+        }
+    } else {
+        val shape = RoundedCornerShape(14.dp)
+        val base = modifier
+            .clip(shape)
+            .background(Dojo.Surface)
+            .border(BorderStroke(1.dp, Dojo.Border), shape)
+        val clickable = if (onClick != null) base.clickable { onClick() } else base
+        Column(modifier = clickable.padding(padding), content = content)
+    }
 }
 
 @Composable
@@ -100,22 +210,45 @@ fun DojoChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {}
 ) {
-    val shape = RoundedCornerShape(50)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(if (selected) Dojo.Red else Dojo.Surface)
-            .border(BorderStroke(1.dp, if (selected) Dojo.Red else Dojo.Border), shape)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-    ) {
-        Text(
-            text = text,
-            color = if (selected) Color.White else Dojo.Text,
-            fontFamily = Dojo.Mono,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-        )
+    if (Dojo.isMaterial) {
+        val shape = RoundedCornerShape(8.dp)
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(if (selected) Dojo.CyanDeep else Dojo.Surface)
+                .border(
+                    BorderStroke(1.dp, if (selected) Dojo.Cyan.copy(alpha = 0.35f) else Dojo.Border),
+                    shape
+                )
+                .clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = text,
+                color = if (selected) Dojo.CyanSoft else Dojo.Muted,
+                fontFamily = Dojo.Sans,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
+    } else {
+        val shape = RoundedCornerShape(50)
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(if (selected) Dojo.Red else Dojo.Surface)
+                .border(BorderStroke(1.dp, if (selected) Dojo.Red else Dojo.Border), shape)
+                .clickable { onClick() }
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = text,
+                color = if (selected) Color.White else Dojo.Text,
+                fontFamily = Dojo.Mono,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            )
+        }
     }
 }
 
@@ -125,12 +258,15 @@ fun DojoTag(
     modifier: Modifier = Modifier,
     color: Color = Dojo.Red
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(if (Dojo.isMaterial) 6.dp else 4.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(color.copy(alpha = 0.15f))
-            .border(BorderStroke(1.dp, color.copy(alpha = 0.5f)), shape)
+            .background(color.copy(alpha = if (Dojo.isMaterial) 0.12f else 0.15f))
+            .border(
+                BorderStroke(1.dp, color.copy(alpha = if (Dojo.isMaterial) 0.25f else 0.5f)),
+                shape
+            )
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(
@@ -310,6 +446,48 @@ fun DojoBottomBar(
             add(DojoNavItem("market", "Market", Icons.Default.ShoppingCart))
         }
         add(DojoNavItem("profil", "Profile", Icons.Default.Person))
+    }
+
+    if (Dojo.isMaterial) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            HorizontalDivider(color = Dojo.Border, thickness = 1.dp)
+            NavigationBar(
+                containerColor = Dojo.Surface,
+                tonalElevation = 0.dp
+            ) {
+                items.forEach { item ->
+                    val isSelected = currentRoute == item.route || (item.route == "progres" && currentRoute == "aktivitas")
+                    NavigationBarItem(
+                        selected = isSelected,
+                        onClick = { onNavigate(item.route) },
+                        icon = {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = item.label,
+                                fontFamily = Dojo.Sans,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Dojo.CyanSoft,
+                            selectedTextColor = Dojo.Text,
+                            indicatorColor = Dojo.CyanDeep,
+                            unselectedIconColor = Dojo.Muted,
+                            unselectedTextColor = Dojo.Muted
+                        )
+                    )
+                }
+            }
+        }
+        return
     }
 
     Box(

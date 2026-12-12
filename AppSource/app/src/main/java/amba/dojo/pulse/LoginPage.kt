@@ -53,7 +53,7 @@ fun LoginPage(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
     val context = LocalContext.current
     val backgroundColor = Dojo.Bg
     val buttonColor = Dojo.Red
-    val textColor = Color.White
+    val textColor = Dojo.Text
     val clientId = stringResource(id = R.string.default_web_client_id)
 
     val auth = remember {
@@ -234,11 +234,11 @@ fun LoginPage(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                 enabled = !isLoading
             ) {
                 if (isLoading) {
-                    CircularProgressIndicator(color = textColor, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                    CircularProgressIndicator(color = Dojo.OnPrimary, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                 } else {
                     Text(
                         text = "AUTHENTICATION  →",
-                        color = textColor,
+                        color = Dojo.OnPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         letterSpacing = 1.sp,

@@ -321,19 +321,19 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
         }
     }
 
-    // ── Colour tokens (local) ──
-    val BgDark       = Color(0xFF060A12)
-    val BgCard       = Color(0xFF0D1524)
-    val BgCardBorder = Color(0xFF1D2D4A)
-    val BgDeep       = Color(0xFF080E1A)
-    val AccentRed    = Color(0xFF00B8D4)
-    val AccentCoral  = Color(0xFF22D3EE)
-    val TextPrim     = Color(0xFFF1F5F9)
-    val TextSec      = Color(0xFF94A3B8)
-    val TextMut      = Color(0xFF64748B)
-    val Emerald      = Color(0xFF34D399)
-    val Amber        = Color(0xFFFBBF24)
-    val Sky          = Color(0xFF38BDF8)
+    // ── Colour tokens (theme-aware) ──
+    val BgDark       = Dojo.Bg
+    val BgCard       = Dojo.Surface
+    val BgCardBorder = Dojo.Border
+    val BgDeep       = Dojo.DeepBg
+    val AccentRed    = Dojo.Cyan
+    val AccentCoral  = Dojo.CyanSoft
+    val TextPrim     = Dojo.Text
+    val TextSec      = Dojo.Muted
+    val TextMut      = Dojo.Dim
+    val Emerald      = Dojo.Emerald
+    val Amber        = Dojo.Amber
+    val Sky          = Dojo.Sky
 
     // initials
     val initials = displayName.trim().split(" ")
@@ -690,7 +690,7 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
                 // ── 5. Settings ──────────────────────────────────────────
                 item {
                     Column(modifier = Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("ACCOUNT & SENSOR SETTINGS", color = TextPrim, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("ACCOUNT SETTINGS", color = TextPrim, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         data class SRow(val icon: androidx.compose.ui.graphics.vector.ImageVector, val iconBg: Color, val iconBrd: Color, val iconTint: Color, val title: String, val sub: String, val badge: String? = null)
                         listOf(
                             SRow(Icons.Default.Lock,  Color(0xFF171B26), Color(0xFF1F2D42), Sky,         "Change Password & Biometrics",  "Update fighter HUD credentials")

@@ -204,7 +204,7 @@ private fun DisciplineCard(d: Discipline, onClick: () -> Unit) {
         Column(
             modifier = Modifier.align(Alignment.BottomStart).padding(14.dp).fillMaxWidth(0.82f)
         ) {
-            Text(d.title, color = Dojo.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(d.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(3.dp))
             MonoLabel(d.blurb, size = 9, color = Color(0xFFC9C9D1))
         }
@@ -547,7 +547,7 @@ fun WorkoutDetailScreen(
                             MonoLabel(info.coach, size = 9, color = Dojo.Amber)
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text(info.title, color = Dojo.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(info.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 

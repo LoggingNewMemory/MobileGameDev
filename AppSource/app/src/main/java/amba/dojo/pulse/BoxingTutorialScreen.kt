@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import amba.dojo.pulse.ui.theme.Dojo
 import amba.dojo.pulse.vision.PunchType
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,12 +29,12 @@ fun BoxingTutorialScreen(
     onNavigateBack: () -> Unit,
     onStartDrill: () -> Unit
 ) {
-    val backgroundColor = Color(0xFF060A12)
-    val surfaceColor = Color(0xFF0D1524)
-    val accentRed = Color(0xFF00B8D4)
-    val accentPink = Color(0xFF22D3EE)
-    val textPrimary = Color.White
-    val textSecondary = Color.LightGray
+    val backgroundColor = Dojo.Bg
+    val surfaceColor = Dojo.Surface
+    val accentRed = Dojo.Cyan
+    val accentPink = Dojo.CyanSoft
+    val textPrimary = Dojo.Text
+    val textSecondary = Dojo.Muted
 
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabTitles = listOf("STANCE & GUARD", "6 PUNCHES", "AI COACH HUD")
@@ -48,7 +49,7 @@ fun BoxingTutorialScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "BOXING TUTORIAL",
-                            color = Color.White,
+                            color = textPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             letterSpacing = 1.sp
@@ -60,7 +61,7 @@ fun BoxingTutorialScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = textPrimary
                         )
                     }
                 },

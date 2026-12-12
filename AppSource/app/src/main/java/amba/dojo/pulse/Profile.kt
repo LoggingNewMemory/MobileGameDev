@@ -53,7 +53,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import amba.dojo.pulse.ui.theme.AppTheme
+import amba.dojo.pulse.ui.theme.Dojo
 import amba.dojo.pulse.ui.theme.DojoBottomBar
+import amba.dojo.pulse.ui.theme.ThemeManager
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -78,21 +81,21 @@ fun loadAvatarBitmap(context: Context, userId: String): Bitmap? {
     return if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
 }
 
-// ─── Colour tokens (Matching code_2.html) ────────────────────────────────────
+// ─── Colour tokens (Theme-aware via Dojo design system) ──────────────────────
 
-private val BgDark        = Color(0xFF060A12)
-private val BgCard        = Color(0xFF0D1524)
-private val BgCardBorder  = Color(0xFF1D2D4A)
-private val BgDeep        = Color(0xFF080E1A)
-private val AccentRed     = Color(0xFF00B8D4)
-private val AccentCoral   = Color(0xFF22D3EE)
-private val TextPrimary   = Color(0xFFF1F5F9)
-private val TextSecondary = Color(0xFFCBD5E1)
-private val TextMuted     = Color(0xFF94A3B8)
-private val TextDim       = Color(0xFF64748B)
-private val EmeraldGreen  = Color(0xFF34D399)
-private val AmberYellow   = Color(0xFFFBBF24)
-private val SkyBlue       = Color(0xFF38BDF8)
+private val BgDark: Color        get() = Dojo.Bg
+private val BgCard: Color        get() = Dojo.Surface
+private val BgCardBorder: Color  get() = Dojo.Border
+private val BgDeep: Color        get() = Dojo.DeepBg
+private val AccentRed: Color     get() = Dojo.Cyan
+private val AccentCoral: Color   get() = Dojo.CyanSoft
+private val TextPrimary: Color   get() = Dojo.Text
+private val TextSecondary: Color get() = Dojo.SecondaryText
+private val TextMuted: Color     get() = Dojo.Muted
+private val TextDim: Color       get() = Dojo.Dim
+private val EmeraldGreen: Color  get() = Dojo.Emerald
+private val AmberYellow: Color   get() = Dojo.Amber
+private val SkyBlue: Color       get() = Dojo.Sky
 
 // ─── Data model ──────────────────────────────────────────────────────────────
 
@@ -234,9 +237,17 @@ fun ProfileScreen(
                         }
                     }
 
-                    PfSettingsSection(biometricEnabled = biometricEnabled) {
-                        showSecurity = true
-                    }
+                    PfSettingsSection(
+                        biometricEnabled = biometricEnabled,
+                        selectedTheme = ThemeManager.currentTheme,
+                        onSelectTheme = { theme ->
+                            if (theme != ThemeManager.currentTheme) {
+                                ThemeManager.setTheme(context, theme)
+                                toast = "Theme switched to ${theme.displayName}"
+                            }
+                        },
+                        onOpenSecurity = { showSecurity = true }
+                    )
 
                     PfLogoutSection {
                         auth.signOut()
@@ -252,8 +263,8 @@ fun ProfileScreen(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
                         .fillMaxWidth()
-                        .background(Color(0xFF1A1720), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFF442834), RoundedCornerShape(12.dp))
+                        .background(Dojo.Surface, RoundedCornerShape(12.dp))
+                        .border(1.dp, Dojo.Border, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -370,8 +381,8 @@ private fun PfNavIcon(icon: ImageVector, desc: String) {
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(Color(0xFF16161C))
-            .border(1.dp, Color(0xFF262630), CircleShape)
+            .background(Dojo.SurfaceAlt)
+            .border(1.dp, Dojo.Border, CircleShape)
             .clickable { },
         contentAlignment = Alignment.Center
     ) {
@@ -471,7 +482,7 @@ private fun PfIdentityCard(
             }
 
             Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = Color(0xFF1D1D26))
+            HorizontalDivider(color = Dojo.Divider)
             Spacer(Modifier.height(14.dp))
 
             // Quick Telemetry Stats Metric Blocks (3 columns)
@@ -498,7 +509,7 @@ private fun PfStatBox(
     Column(
         modifier = modifier
             .background(BgDeep, RoundedCornerShape(12.dp))
-            .border(1.dp, Color(0xFF1F1F28), RoundedCornerShape(12.dp))
+            .border(1.dp, Dojo.Border, RoundedCornerShape(12.dp))
             .padding(horizontal = 9.dp, vertical = 10.dp)
     ) {
         Text(
@@ -1168,16 +1179,18 @@ private fun PfVoucherUsed() {
     }
 }
 
-// ─── 5. Pengaturan Akun & Sensor ─────────────────────────────────────────────
+// ─── 5. Account Settings ─────────────────────────────────────────────────────
 
 @Composable
 private fun PfSettingsSection(
     biometricEnabled: Boolean,
+    selectedTheme: AppTheme,
+    onSelectTheme: (AppTheme) -> Unit,
     onOpenSecurity: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "ACCOUNT & SENSOR SETTINGS",
+            "ACCOUNT SETTINGS",
             color = TextMuted,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -1187,13 +1200,136 @@ private fun PfSettingsSection(
         )
         PfSettingsRow(
             icon = Icons.Default.Lock,
-            iconBg = Color(0xFF171B26),
-            iconBorder = Color(0xFF1F2D42),
+            iconBg = Dojo.IconBg,
+            iconBorder = Dojo.IconBorder,
             iconTint = SkyBlue,
             title = "Change Password & Biometrics",
             subtitle = "Update password and fingerprint login",
             onClick = onOpenSecurity
         )
+        PfThemeSelectorCard(
+            selectedTheme = selectedTheme,
+            onSelectTheme = onSelectTheme
+        )
+    }
+}
+
+@Composable
+private fun PfThemeSelectorCard(
+    selectedTheme: AppTheme,
+    onSelectTheme: (AppTheme) -> Unit
+) {
+    val cardShape = RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = BgCard,
+        border = BorderStroke(1.dp, Dojo.SoftBorder),
+        shadowElevation = if (Dojo.isMaterial) 2.dp else 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(Dojo.IconBg, RoundedCornerShape(8.dp))
+                        .border(1.dp, Dojo.IconBorder, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Palette,
+                        contentDescription = null,
+                        tint = AccentRed,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Theme",
+                        color = TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Active: ${selectedTheme.displayName}",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppTheme.entries.forEach { theme ->
+                    val isSelected = theme == selectedTheme
+                    val swatchBg = if (theme == AppTheme.DojoPulse) Color(0xFF060A12) else Color(0xFFF7F9FC)
+                    val swatchAccent = if (theme == AppTheme.DojoPulse) Color(0xFF00B8D4) else Color(0xFF1A73E8)
+                    val optionShape = RoundedCornerShape(10.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(optionShape)
+                            .background(if (isSelected) Dojo.CyanDeep else BgDeep)
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) AccentRed else Dojo.Border,
+                                shape = optionShape
+                            )
+                            .clickable { onSelectTheme(theme) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(swatchBg)
+                                .border(1.5.dp, swatchAccent, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchAccent)
+                            )
+                        }
+                        Text(
+                            text = theme.displayName,
+                            color = if (isSelected) TextPrimary else TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSelected) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = "Selected",
+                                tint = AccentRed,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1208,67 +1344,76 @@ private fun PfSettingsRow(
     badge: String? = null,
     onClick: () -> Unit = {}
 ) {
-    Row(
+    val rowShape = RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .background(BgCard, RoundedCornerShape(12.dp))
-            .border(1.dp, Color(0xFF202028), RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .clip(rowShape)
+            .clickable { onClick() },
+        shape = rowShape,
+        color = BgCard,
+        border = BorderStroke(1.dp, Dojo.SoftBorder),
+        shadowElevation = if (Dojo.isMaterial) 2.dp else 0.dp
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(36.dp)
-                .background(iconBg, RoundedCornerShape(8.dp))
-                .border(1.dp, iconBorder, RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(icon, null, tint = iconTint, modifier = Modifier.size(17.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(iconBg, RoundedCornerShape(8.dp))
+                    .border(1.dp, iconBorder, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    title,
-                    color = TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (badge != null) {
-                    Box(
-                        Modifier
-                            .background(EmeraldGreen.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-                            .border(1.dp, Color(0xFF166534), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            badge,
-                            color = EmeraldGreen,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                Icon(icon, null, tint = iconTint, modifier = Modifier.size(17.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        title,
+                        color = TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (badge != null) {
+                        Box(
+                            Modifier
+                                .background(EmeraldGreen.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                .border(1.dp, EmeraldGreen.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                badge,
+                                color = EmeraldGreen,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                color = TextMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Icon(Icons.Default.ChevronRight, null, tint = TextDim, modifier = Modifier.size(16.dp))
         }
-        Icon(Icons.Default.ChevronRight, null, tint = TextDim, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -1286,9 +1431,9 @@ private fun PfLogoutSection(onLogout: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp))
                 .background(BgCard)
-                .border(1.dp, Color(0xFF262632), RoundedCornerShape(12.dp))
+                .border(1.dp, Dojo.Border, RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp))
                 .clickable { onLogout() }
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
@@ -1379,11 +1524,11 @@ private fun PfEditDialog(
                         Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF22D3EE))
+                            .background(AccentRed)
                             .clickable { onPickImage() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.CameraAlt, null, tint = Color(0xFF060A12), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.CameraAlt, null, tint = Dojo.OnPrimary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -1394,7 +1539,8 @@ private fun PfEditDialog(
                 Card(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E))
+                    colors = CardDefaults.cardColors(containerColor = BgCard),
+                    border = BorderStroke(1.dp, BgCardBorder)
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text("FULL NAME", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -1405,11 +1551,11 @@ private fun PfEditDialog(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF22D3EE),
-                                unfocusedBorderColor = Color(0xFF333333),
+                                focusedBorderColor = AccentRed,
+                                unfocusedBorderColor = BgCardBorder,
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
-                                cursorColor = Color(0xFF22D3EE)
+                                cursorColor = AccentRed
                             )
                         )
                         Spacer(Modifier.height(16.dp))
@@ -1423,7 +1569,7 @@ private fun PfEditDialog(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         it,
-                        color = if (isSuccessMsg) Color(0xFF81C784) else Color(0xFFE57373),
+                        color = if (isSuccessMsg) EmeraldGreen else Dojo.Magenta,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -1436,13 +1582,13 @@ private fun PfEditDialog(
                         .fillMaxWidth()
                         .height(50.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE)),
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
                     enabled = !isSaving && displayName.isNotBlank()
                 ) {
                     if (isSaving) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Color(0xFF060A12), strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Dojo.OnPrimary, strokeWidth = 2.dp)
                     } else {
-                        Text("SAVE CHANGES", color = Color(0xFF060A12), fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("SAVE CHANGES", color = Dojo.OnPrimary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                 }
             }

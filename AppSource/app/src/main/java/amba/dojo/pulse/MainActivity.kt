@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import amba.dojo.pulse.ui.theme.Dojo
 import amba.dojo.pulse.ui.theme.DojoPulseTheme
+import amba.dojo.pulse.ui.theme.ThemeManager
 import amba.dojo.pulse.ui.theme.ArenasScreen
 import com.google.firebase.auth.FirebaseAuth
 import amba.dojo.pulse.market.MarketScreen
@@ -65,13 +67,37 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Init repository once — loads persisted sessions
+        // Init repository and theme once — loads persisted sessions & theme
         TrainingRepository.init(this)
+        ThemeManager.init(this)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = if (ThemeManager.isMaterialUI) {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (ThemeManager.isMaterialUI) {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            }
         )
         setContent {
+            val isMaterialUI = ThemeManager.isMaterialUI
+            SideEffect {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isMaterialUI) {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isMaterialUI) {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    }
+                )
+            }
             DojoPulseTheme {
                 val navController = rememberNavController()
                 val navigateTab: (String) -> Unit = { route ->
