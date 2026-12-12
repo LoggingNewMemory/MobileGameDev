@@ -270,7 +270,6 @@ private fun DrillTrainingCard(
     routine: TrainingExerciseRoutine,
     onClick: () -> Unit
 ) {
-    val accentColor = routine.steps.firstOrNull()?.badgeColor ?: Dojo.CyanSoft
     val stepsSummary = routine.steps.joinToString(" • ") { "${it.targetCount} ${it.targetPunchName}" }
 
     DojoCard(onClick = onClick, padding = 14.dp) {
@@ -279,13 +278,7 @@ private fun DrillTrainingCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DojoTag(text = routine.tag, color = accentColor)
-                MonoLabel(routine.category.uppercase(), size = 9, color = Dojo.Muted)
-            }
+            MonoLabel(routine.category.uppercase(), size = 9, color = Dojo.Muted, bold = true)
             MonoLabel("${routine.targetReps} REPS", size = 9, color = Dojo.CyanSoft, bold = true)
         }
         Spacer(Modifier.height(8.dp))
