@@ -78,7 +78,7 @@ private fun TabScaffold(
 
 /** "Progres" / Progress tab. */
 @Composable
-fun ProgresScreen(onNavigate: (String) -> Unit = {}, onNextCourse: () -> Unit = {}) {
+fun ProgresScreen(onNavigate: (String) -> Unit = {}) {
     // ── Collect live data from repository ──
     val sessions by TrainingRepository.sessions.collectAsState()
     val goalPunches by TrainingRepository.dailyGoalPunches.collectAsState()
@@ -154,26 +154,6 @@ fun ProgresScreen(onNavigate: (String) -> Unit = {}, onNextCourse: () -> Unit = 
             Text("%,d / %,d".format(targetPunches, goalPunches), color = Dojo.Red, fontFamily = Dojo.Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             DojoProgressBar(targetProgress)
-        }
-
-        // Next course banner
-        val shape = RoundedCornerShape(14.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp)
-                .clip(shape)
-                .background(Brush.horizontalGradient(listOf(Color(0xFF0E4A5C), Color(0xFF0B0B0F))))
-                .clickable { onNextCourse() }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("NEXT COURSE", color = Color.White, fontFamily = Dojo.Mono, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text("▶", color = Color.White, fontSize = 16.sp)
-            }
         }
     }
 }
