@@ -204,7 +204,13 @@ class MainActivity : FragmentActivity() {
                                     onOpenTutorial = { navController.navigate("tutorial") },
                                     onOpenWorkout = { id -> navController.navigate("workout/$id") },
                                     onOpenArenas = { navController.navigate("arenas") },
-                                    onStartProgramDay = { dayIndex -> navController.navigate("training/$dayIndex") }
+                                    onOpenProgram = { navController.navigate("daily_program") }
+                                )
+                            }
+                            composable("daily_program") {
+                                DailyProgramScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onStartDay = { dayIndex -> navController.navigate("training/$dayIndex") }
                                 )
                             }
                             composable("progres") {
