@@ -68,7 +68,6 @@ fun TrainingScreen(
         }
     }
 
-    var isFrontCamera by remember { mutableStateOf(true) }
     var telemetry by remember { mutableStateOf(TrainingTelemetry()) }
     val aiClassifier = remember {
         AIPoseMovementClassifier(
@@ -198,23 +197,18 @@ fun TrainingScreen(
                 }
             }
 
-            LaunchedEffect(isFrontCamera, previewViewRef, cameraProviderRef) {
+            LaunchedEffect(previewViewRef, cameraProviderRef) {
                 val pv = previewViewRef ?: return@LaunchedEffect
                 val cp = cameraProviderRef ?: return@LaunchedEffect
                 classifier.resetTrackingState()
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(pv.surfaceProvider)
                 }
-                val cameraSelector = if (isFrontCamera) {
-                    CameraSelector.DEFAULT_FRONT_CAMERA
-                } else {
-                    CameraSelector.DEFAULT_BACK_CAMERA
-                }
                 try {
                     cp.unbindAll()
                     cp.bindToLifecycle(
                         lifecycleOwner,
-                        cameraSelector,
+                        CameraSelector.DEFAULT_FRONT_CAMERA,
                         preview,
                         imageAnalysis
                     )
@@ -244,7 +238,7 @@ fun TrainingScreen(
             // Real-Time Skeleton Overlay
             PoseCanvas(
                 telemetry = telemetry,
-                isFrontCamera = isFrontCamera,
+                isFrontCamera = true,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -281,7 +275,6 @@ fun TrainingScreen(
         TrainingHudOverlay(
             telemetry = telemetry,
             timeLeftSeconds = timeLeftSeconds,
-            isFrontCamera = isFrontCamera,
             currentRoutine = currentRoutine,
             currentStepIndex = currentStepIndex,
             currentStepCount = currentStepCount,
@@ -300,7 +293,6 @@ fun TrainingScreen(
                 isRoutineFinished = false
                 stepNoticeMessage = "DRILL RESTARTED FROM STEP 1"
             },
-            onToggleCamera = { isFrontCamera = !isFrontCamera },
             onFinish = { onFinishTraining(telemetry) },
             onBack = onNavigateBack,
             onOpenTutorial = onOpenTutorial
@@ -312,7 +304,6 @@ fun TrainingScreen(
 fun TrainingHudOverlay(
     telemetry: TrainingTelemetry,
     timeLeftSeconds: Int,
-    isFrontCamera: Boolean,
     currentRoutine: TrainingExerciseRoutine,
     currentStepIndex: Int,
     currentStepCount: Int,
@@ -320,7 +311,6 @@ fun TrainingHudOverlay(
     stepNoticeMessage: String?,
     onCycleRoutine: () -> Unit,
     onResetRoutine: () -> Unit,
-    onToggleCamera: () -> Unit,
     onFinish: () -> Unit,
     onBack: () -> Unit,
     onOpenTutorial: () -> Unit = {}
@@ -359,37 +349,21 @@ fun TrainingHudOverlay(
                     )
                 }
 
-                // Session Timer & Camera Toggle
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xAA121212), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Timer, contentDescription = null, tint = accentPink, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                timerString,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = GoogleSans
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = onToggleCamera,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(Color(0x88121212), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cameraswitch,
-                            contentDescription = if (isFrontCamera) "Switch to Back Camera" else "Switch to Front Camera",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                // Session Timer
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xAA121212), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Timer, contentDescription = null, tint = accentPink, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            timerString,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = GoogleSans
                         )
                     }
                 }
