@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import amba.dojo.pulse.MainActivity
 
 /** DojoPulse "AR cyber-dojo" design tokens matching the poster palette. */
 object Dojo {
@@ -301,13 +302,15 @@ fun DojoBottomBar(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val items = listOf(
-        DojoNavItem("dashboard", "Home", Icons.Default.Home),
-        DojoNavItem("latihan", "Training", Icons.Default.FitnessCenter),
-        DojoNavItem("progres", "Progress", Icons.Default.BarChart),
-        DojoNavItem("market", "Market", Icons.Default.ShoppingCart),
-        DojoNavItem("profil", "Profile", Icons.Default.Person)
-    )
+    val items = buildList {
+        add(DojoNavItem("dashboard", "Home", Icons.Default.Home))
+        add(DojoNavItem("latihan", "Training", Icons.Default.FitnessCenter))
+        add(DojoNavItem("progres", "Progress", Icons.Default.BarChart))
+        if (!MainActivity.hideFrontendOnlyUi) {
+            add(DojoNavItem("market", "Market", Icons.Default.ShoppingCart))
+        }
+        add(DojoNavItem("profil", "Profile", Icons.Default.Person))
+    }
 
     Box(
         modifier = modifier

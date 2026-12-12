@@ -199,37 +199,39 @@ fun ProfileScreen(
                 ) {
                     PfIdentityCard(userId, displayName, email, avatarBitmap, weeklyStats) { showEdit = true }
 
-                    PfPointsCard(
-                        points = points,
-                        onScrollToCatalog = {
-                            coroutineScope.launch {
-                                scrollState.animateScrollTo(catalogScrollY)
-                            }
-                        }
-                    )
-
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            catalogScrollY = coords.positionInParent().y.roundToInt()
-                        }
-                    ) {
-                        PfRedeemSection(
-                            items = redeemCatalog,
-                            balance = points,
-                            onRedeem = { item ->
-                                val redeemed = TrainingRepository.redeemReward(item.title, item.subtitle, item.cost)
-                                if (redeemed != null) {
-                                    toast = "Redeemed ${"%,d".format(item.cost)} DP! Code: ${redeemed.code}"
-                                } else {
-                                    toast = "Insufficient points (Need ${"%,d".format(item.cost)} DP)"
+                    if (!MainActivity.hideFrontendOnlyUi) {
+                        PfPointsCard(
+                            points = points,
+                            onScrollToCatalog = {
+                                coroutineScope.launch {
+                                    scrollState.animateScrollTo(catalogScrollY)
                                 }
                             }
                         )
-                    }
 
-                    PfVoucherSection(vouchers, tabAktif, { tabAktif = it }) { code ->
-                        clipboardManager.setText(AnnotatedString(code))
-                        toast = "Code $code copied to clipboard!"
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                catalogScrollY = coords.positionInParent().y.roundToInt()
+                            }
+                        ) {
+                            PfRedeemSection(
+                                items = redeemCatalog,
+                                balance = points,
+                                onRedeem = { item ->
+                                    val redeemed = TrainingRepository.redeemReward(item.title, item.subtitle, item.cost)
+                                    if (redeemed != null) {
+                                        toast = "Redeemed ${"%,d".format(item.cost)} DP! Code: ${redeemed.code}"
+                                    } else {
+                                        toast = "Insufficient points (Need ${"%,d".format(item.cost)} DP)"
+                                    }
+                                }
+                            )
+                        }
+
+                        PfVoucherSection(vouchers, tabAktif, { tabAktif = it }) { code ->
+                            clipboardManager.setText(AnnotatedString(code))
+                            toast = "Code $code copied to clipboard!"
+                        }
                     }
 
                     PfSettingsSection(biometricEnabled = biometricEnabled) {

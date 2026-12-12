@@ -54,6 +54,12 @@ import androidx.navigation.navArgument
 
 class MainActivity : FragmentActivity() {
 
+    companion object {
+        // Set to 1 to hide frontend-only / mockup UI, 0 to show all UI
+        const val MODE_AMBA_PRABS = 1
+        val hideFrontendOnlyUi: Boolean get() = MODE_AMBA_PRABS == 1
+    }
+
     // Track training start time to compute duration
     private var trainingStartMs: Long = 0L
 

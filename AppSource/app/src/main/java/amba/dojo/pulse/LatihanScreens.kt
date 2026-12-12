@@ -70,12 +70,19 @@ fun LatihanScreen(
     onOpenWorkout: (String) -> Unit = {},
     onOpenArenas: () -> Unit = {}
 ) {
+    val availableDisciplines = remember {
+        if (MainActivity.hideFrontendOnlyUi) {
+            Disciplines.filter { it.key == "boxing" }
+        } else {
+            Disciplines
+        }
+    }
     var query by remember { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf("All") }
-    val categories = listOf("All") + Disciplines.map { it.category }
+    val categories = listOf("All") + availableDisciplines.map { it.category }
 
-    val filtered = Disciplines.filter {
+    val filtered = availableDisciplines.filter {
         (category == "All" || it.category == category) &&
             it.title.contains(query.trim(), ignoreCase = true)
     }
@@ -143,15 +150,17 @@ fun LatihanScreen(
                 MonoLabel("No drills match your search.", size = 11, modifier = Modifier.padding(vertical = 24.dp))
             }
 
-            DojoCard(onClick = onOpenArenas) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Default.SportsKabaddi)
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Arena AR", color = Dojo.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        MonoLabel("Guided bout with live telemetry", size = 9)
+            if (!MainActivity.hideFrontendOnlyUi) {
+                DojoCard(onClick = onOpenArenas) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Icons.Default.SportsKabaddi)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Arena AR", color = Dojo.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            MonoLabel("Guided bout with live telemetry", size = 9)
+                        }
+                        DojoTag("NEW")
                     }
-                    DojoTag("NEW")
                 }
             }
             Spacer(Modifier.height(4.dp))

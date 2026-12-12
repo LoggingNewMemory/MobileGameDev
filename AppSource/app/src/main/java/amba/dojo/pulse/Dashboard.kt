@@ -62,25 +62,27 @@ fun DashboardPage(
             HomeHeader(name)
             ActivityOverviewCard(stats)
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader("Recommended for you", "View All") { onNavigate("latihan") }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RecommendedCard(
-                        title = "Muay Thai Sparring",
-                        meta = "35 min • High Intensity",
-                        tag = "Muay Thai",
-                        colors = listOf(Color(0xFF0A2A3B), Color(0xFF060A12)),
-                        modifier = Modifier.weight(1f),
-                        onClick = { onOpenWorkout("striking") }
-                    )
-                    RecommendedCard(
-                        title = "Shadow Combinations",
-                        meta = "20 min • Footwork Focus",
-                        tag = "Drills",
-                        colors = listOf(Color(0xFF1D132B), Color(0xFF060A12)),
-                        modifier = Modifier.weight(1f),
-                        onClick = { onOpenWorkout("shadow") }
-                    )
+            if (!MainActivity.hideFrontendOnlyUi) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader("Recommended for you", "View All") { onNavigate("latihan") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RecommendedCard(
+                            title = "Muay Thai Sparring",
+                            meta = "35 min • High Intensity",
+                            tag = "Muay Thai",
+                            colors = listOf(Color(0xFF0A2A3B), Color(0xFF060A12)),
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenWorkout("striking") }
+                        )
+                        RecommendedCard(
+                            title = "Shadow Combinations",
+                            meta = "20 min • Footwork Focus",
+                            tag = "Drills",
+                            colors = listOf(Color(0xFF1D132B), Color(0xFF060A12)),
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenWorkout("shadow") }
+                        )
+                    }
                 }
             }
 
