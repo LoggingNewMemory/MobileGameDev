@@ -245,15 +245,18 @@ fun StepperCircleButton(
 fun RoutineStepPreviewRow(
     index: Int,
     step: ExerciseStep,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Dojo.Surface)
-            .border(1.dp, Dojo.Border, shape)
+            .background(if (selected) Dojo.CyanDeep else Dojo.Surface)
+            .border(1.dp, if (selected) Dojo.CyanSoft.copy(alpha = 0.7f) else Dojo.Border, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -261,10 +264,15 @@ fun RoutineStepPreviewRow(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(Dojo.SurfaceAlt),
+                .background(if (selected) Dojo.Cyan else Dojo.SurfaceAlt),
             contentAlignment = Alignment.Center
         ) {
-            MonoLabel("$index", size = 10, color = Dojo.CyanSoft, bold = true)
+            MonoLabel(
+                "$index",
+                size = 10,
+                color = if (selected) Dojo.OnPrimary else Dojo.CyanSoft,
+                bold = true
+            )
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -275,15 +283,24 @@ fun RoutineStepPreviewRow(
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(2.dp))
-            MonoLabel(step.instruction, size = 9, color = Dojo.Muted)
+            MonoLabel(
+                step.instruction,
+                size = 9,
+                color = if (selected) Dojo.SecondaryText else Dojo.Muted
+            )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = "${step.targetCount}",
-            color = Dojo.CyanSoft,
-            fontFamily = Dojo.Mono,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "${step.targetCount}",
+                color = Dojo.CyanSoft,
+                fontFamily = Dojo.Mono,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (selected) {
+                MonoLabel("DEMO", size = 8, color = Dojo.CyanSoft, bold = true)
+            }
+        }
     }
 }

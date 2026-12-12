@@ -11,6 +11,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import amba.dojo.pulse.tutorial.PunchMotionEngine
+import amba.dojo.pulse.tutorial.PunchMotionStage
 import amba.dojo.pulse.ui.theme.GoogleSans
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -318,6 +321,7 @@ fun TrainingHudOverlay(
     val accentRed = Color(0xFF0A2A3B)
     val accentPink = Color(0xFF22D3EE)
     val currentStep = if (currentStepIndex < currentRoutine.steps.size) currentRoutine.steps[currentStepIndex] else null
+    var showStepDemo by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -449,17 +453,54 @@ fun TrainingHudOverlay(
                             )
                         }
 
-                        // Cycle routine button
-                        IconButton(
-                            onClick = onCycleRoutine,
-                            modifier = Modifier.size(24.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = "Ganti Drill",
-                                tint = Color.LightGray,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            // Inline animated visual demo toggle for the active step
+                            if (!isRoutineFinished && currentStep != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (showStepDemo) accentPink.copy(alpha = 0.22f) else Color(0x44FFFFFF))
+                                        .border(
+                                            1.dp,
+                                            if (showStepDemo) accentPink else Color(0x55FFFFFF),
+                                            RoundedCornerShape(6.dp)
+                                        )
+                                        .clickable { showStepDemo = !showStepDemo }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showStepDemo) Icons.Default.ExpandLess else Icons.Default.PlayCircleOutline,
+                                        contentDescription = "Toggle exercise demo",
+                                        tint = if (showStepDemo) accentPink else Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (showStepDemo) "HIDE" else "DEMO",
+                                        color = if (showStepDemo) accentPink else Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = GoogleSans
+                                    )
+                                }
+                            }
+
+                            // Cycle routine button
+                            IconButton(
+                                onClick = onCycleRoutine,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Ganti Drill",
+                                    tint = Color.LightGray,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
@@ -531,6 +572,38 @@ fun TrainingHudOverlay(
                             fontSize = 11.sp,
                             lineHeight = 14.sp
                         )
+
+                        AnimatedVisibility(visible = showStepDemo) {
+                            val demoPunches = remember(currentStep.id) {
+                                PunchMotionEngine.resolvePreviewPunches(currentStep)
+                            }
+                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                PunchMotionStage(
+                                    punches = demoPunches,
+                                    height = 136.dp,
+                                    compact = true,
+                                    showControls = true,
+                                    forceDark = true
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    Text(
+                                        text = "OPEN FULL TUTORIAL →",
+                                        color = accentPink,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = GoogleSans,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .clickable { onOpenTutorial() }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Temporary step transition notice

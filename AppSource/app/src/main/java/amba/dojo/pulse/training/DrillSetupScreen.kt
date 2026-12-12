@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import amba.dojo.pulse.tutorial.PunchMotionEngine
+import amba.dojo.pulse.tutorial.PunchMotionStage
 import amba.dojo.pulse.ui.theme.Dojo
 import amba.dojo.pulse.ui.theme.DojoCard
 import amba.dojo.pulse.ui.theme.DojoChip
@@ -48,6 +50,11 @@ fun DrillSetupScreen(
     val selectedVariant = category.variants[selectedVariantIndex.coerceIn(0, category.variants.lastIndex)]
     val previewRoutine = remember(category, selectedVariant, targetReps) {
         DrillCatalog.buildRoutine(category, selectedVariant, targetReps)
+    }
+    var previewStepIndex by remember(categoryId, selectedVariantIndex) { mutableIntStateOf(0) }
+    val activePreviewStep = previewRoutine.steps[previewStepIndex.coerceIn(0, previewRoutine.steps.lastIndex)]
+    val previewPunches = remember(activePreviewStep.id) {
+        PunchMotionEngine.resolvePreviewPunches(activePreviewStep)
     }
 
     Scaffold(containerColor = Dojo.Bg) { innerPadding ->
@@ -98,6 +105,29 @@ fun DrillSetupScreen(
                     MonoLabel(category.summary, size = 10, color = Dojo.SecondaryText)
                 }
 
+                // Animated Technique Preview for the selected drill / step
+                DojoCard(padding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MonoLabel("FORM DEMO • ${activePreviewStep.targetPunchName.uppercase()}", size = 9, color = Dojo.CyanSoft, bold = true)
+                        if (previewRoutine.steps.size > 1) {
+                            MonoLabel("Tap a set below", size = 9, color = Dojo.Muted)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PunchMotionStage(
+                        punches = previewPunches,
+                        height = 172.dp,
+                        compact = true,
+                        showControls = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MonoLabel(activePreviewStep.instruction, size = 9, color = Dojo.SecondaryText)
+                }
+
                 // Focus / Mode selector (when multiple variants exist)
                 if (category.variants.size > 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -132,7 +162,14 @@ fun DrillSetupScreen(
                         bold = true
                     )
                     previewRoutine.steps.forEachIndexed { index, step ->
-                        RoutineStepPreviewRow(index = index + 1, step = step)
+                        RoutineStepPreviewRow(
+                            index = index + 1,
+                            step = step,
+                            selected = previewRoutine.steps.size > 1 && index == previewStepIndex,
+                            onClick = if (previewRoutine.steps.size > 1) {
+                                { previewStepIndex = index }
+                            } else null
+                        )
                     }
                 }
 

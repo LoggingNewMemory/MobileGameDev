@@ -1,8 +1,14 @@
 package amba.dojo.pulse
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -15,13 +21,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import amba.dojo.pulse.tutorial.AiCoachHudAnimation
+import amba.dojo.pulse.tutorial.CameraSetupAnimation
+import amba.dojo.pulse.tutorial.OrthodoxStanceAnimation
+import amba.dojo.pulse.tutorial.PunchMotionEngine
+import amba.dojo.pulse.tutorial.PunchMotionStage
+import amba.dojo.pulse.tutorial.PunchTutorialSpec
+import amba.dojo.pulse.tutorial.TightGuardAnimation
 import amba.dojo.pulse.ui.theme.Dojo
-import amba.dojo.pulse.vision.PunchType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,10 +43,10 @@ fun BoxingTutorialScreen(
 ) {
     val backgroundColor = Dojo.Bg
     val surfaceColor = Dojo.Surface
-    val accentRed = Dojo.Cyan
-    val accentPink = Dojo.CyanSoft
+    val accentPrimary = Dojo.Cyan
+    val accentSoft = Dojo.CyanSoft
     val textPrimary = Dojo.Text
-    val textSecondary = Dojo.Muted
+    val textSecondary = Dojo.SecondaryText
 
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabTitles = listOf("STANCE & GUARD", "6 PUNCHES", "AI COACH HUD")
@@ -45,7 +57,12 @@ fun BoxingTutorialScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(10.dp).background(accentPink))
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(accentSoft)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "BOXING TUTORIAL",
@@ -71,6 +88,7 @@ fun BoxingTutorialScreen(
         bottomBar = {
             Surface(
                 color = surfaceColor,
+                border = BorderStroke(1.dp, Dojo.Border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
@@ -81,14 +99,17 @@ fun BoxingTutorialScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = accentRed)
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentPrimary,
+                            contentColor = Dojo.OnPrimary
+                        )
                     ) {
-                        Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.Videocam, contentDescription = null, tint = Dojo.OnPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "START TRAINING WITH CAMERA",
-                            color = Color.White,
+                            color = Dojo.OnPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             letterSpacing = 1.sp
@@ -103,12 +124,19 @@ fun BoxingTutorialScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Tab Selector
-            TabRow(
+            // Tab Selector with animated indicator
+            PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = backgroundColor,
-                contentColor = accentPink,
-                indicator = {}
+                contentColor = accentSoft,
+                divider = { HorizontalDivider(color = Dojo.Border, thickness = 1.dp) },
+                indicator = {
+                    TabRowDefaults.PrimaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(selectedTab, matchContentSize = false),
+                        height = 2.5.dp,
+                        color = accentSoft
+                    )
+                }
             ) {
                 tabTitles.forEachIndexed { index, title ->
                     Tab(
@@ -118,29 +146,37 @@ fun BoxingTutorialScreen(
                             Text(
                                 title,
                                 fontSize = 11.sp,
-                                fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selectedTab == index) accentPink else Color.Gray
+                                fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selectedTab == index) accentSoft else Dojo.Muted
                             )
                         }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(160, easing = FastOutSlowInEasing))
+                },
+                label = "tutorialTabContent",
+                modifier = Modifier.weight(1f)
+            ) { tab ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    when (tab) {
+                        0 -> StanceAndGuardSection(surfaceColor, accentPrimary, accentSoft, textPrimary, textSecondary)
+                        1 -> SixPunchesSection(surfaceColor, accentPrimary, accentSoft, textPrimary, textSecondary)
+                        2 -> AiCoachHudSection(surfaceColor, accentPrimary, accentSoft, textPrimary, textSecondary)
+                    }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                when (selectedTab) {
-                    0 -> StanceAndGuardSection(surfaceColor, accentRed, accentPink, textPrimary, textSecondary)
-                    1 -> SixPunchesSection(surfaceColor, accentRed, accentPink, textPrimary, textSecondary)
-                    2 -> AiCoachHudSection(surfaceColor, accentRed, accentPink, textPrimary, textSecondary)
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
-
-                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
@@ -155,21 +191,29 @@ fun StanceAndGuardSection(
     textSecondary: Color
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Welcome Card
+        // Foundation 01: Fighting Stance
         Card(
             colors = CardDefaults.cardColors(containerColor = surfaceColor),
-            shape = RoundedCornerShape(12.dp)
+            border = BorderStroke(1.dp, Dojo.Border),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.background(accentRed, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("FOUNDATION 01", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .background(accentRed, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text("FOUNDATION 01", color = Dojo.OnPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("FIGHTING STANCE (ORTHODOX STANCE)", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("FIGHTING STANCE (ORTHODOX)", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                OrthodoxStanceAnimation()
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Text(
                     "For right-hand dominant fighters (Orthodox):\n" +
                     "• Lead with left foot forward, right foot back (shoulder-width apart).\n" +
@@ -182,21 +226,29 @@ fun StanceAndGuardSection(
             }
         }
 
-        // The Guard
+        // Foundation 02: Tight Guard
         Card(
             colors = CardDefaults.cardColors(containerColor = surfaceColor),
-            shape = RoundedCornerShape(12.dp)
+            border = BorderStroke(1.dp, Dojo.Border),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.background(accentRed, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("FOUNDATION 02", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .background(accentRed, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text("FOUNDATION 02", color = Dojo.OnPrimary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("TIGHT GUARD (DEFENSE)", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                TightGuardAnimation()
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Text(
                     "Your guard is your fortress. Never drop your hands!\n" +
                     "• Lead left hand resting against your left cheek.\n" +
@@ -212,14 +264,16 @@ fun StanceAndGuardSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0A2A3B), RoundedCornerShape(8.dp))
+                        .background(Dojo.CyanDeep, RoundedCornerShape(8.dp))
+                        .border(1.dp, accentPink.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                         .padding(12.dp)
                 ) {
                     Text(
                         "GOLDEN RULE: After every strike, hands MUST instantly snap back to Guard in < 0.23 seconds! The AI measures this recovery time.",
                         color = accentPink,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 16.sp
                     )
                 }
             }
@@ -228,7 +282,8 @@ fun StanceAndGuardSection(
         // Camera Placement
         Card(
             colors = CardDefaults.cardColors(containerColor = surfaceColor),
-            shape = RoundedCornerShape(12.dp)
+            border = BorderStroke(1.dp, Dojo.Border),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -237,7 +292,10 @@ fun StanceAndGuardSection(
                     Text("PHONE CAMERA SETUP", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                CameraSetupAnimation()
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Text(
                     "1. Prop your phone at chest or waist height on a stable surface.\n" +
                     "2. Stand about 1.5 to 2 meters away from the camera.\n" +
@@ -260,108 +318,49 @@ fun SixPunchesSection(
     textPrimary: Color,
     textSecondary: Color
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PunchTutorialCard(
-            number = "1",
-            title = "JAB",
-            subtitle = "Rapid straight lead-hand punch",
-            targetAngle = "140° - 165°",
-            targetRecovery = "< 0.20s",
-            howTo = "Snap lead left hand straight toward target. Rotate fist flat on impact. Instantly whip back to cheek like a rubber band.",
-            commonMistake = "Don't drop your right hand while throwing the jab!",
-            surfaceColor = surfaceColor,
-            accentRed = accentRed,
-            accentPink = accentPink,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Quick visual guide banner
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Dojo.CyanDeep)
+                .border(1.dp, accentPink.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.PlayCircleOutline,
+                contentDescription = null,
+                tint = accentPink,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Tap 0.5x on any animation for slow-motion form breakdown or Pause to inspect angles.",
+                color = accentPink,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 15.sp
+            )
+        }
 
-        PunchTutorialCard(
-            number = "2",
-            title = "STRIKE",
-            subtitle = "Powerful straight rear-hand cross",
-            targetAngle = "140° - 165°",
-            targetRecovery = "< 0.23s",
-            howTo = "Drive off rear right foot and rotate hips forward. Launch right cross straight to target with full kinetic body rotation.",
-            commonMistake = "Keep lead left hand glued to your cheek to protect your face.",
-            surfaceColor = surfaceColor,
-            accentRed = accentRed,
-            accentPink = accentPink,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
-        )
-
-        PunchTutorialCard(
-            number = "3",
-            title = "LEFT HOOK",
-            subtitle = "Lead-hand horizontal circular strike",
-            targetAngle = "85° - 110° (Bent Elbow)",
-            targetRecovery = "< 0.30s",
-            howTo = "Bend left elbow to 90°. Pivot lead heel and rotate hips to the right, driving horizontal knuckles through the target.",
-            commonMistake = "Don't flare elbow too wide. Keep forearm parallel to the ground.",
-            surfaceColor = surfaceColor,
-            accentRed = accentRed,
-            accentPink = accentPink,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
-        )
-
-        PunchTutorialCard(
-            number = "4",
-            title = "RIGHT HOOK",
-            subtitle = "Rear-hand horizontal circular strike",
-            targetAngle = "85° - 110° (Bent Elbow)",
-            targetRecovery = "< 0.15s",
-            howTo = "Full pivot on rear foot and hips. Whip right hand horizontally across target with elbow locked at 90°.",
-            commonMistake = "Instantly snap right hand back to chin after rotating.",
-            surfaceColor = surfaceColor,
-            accentRed = accentRed,
-            accentPink = accentPink,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
-        )
-
-        PunchTutorialCard(
-            number = "5",
-            title = "LEFT UPPERCUT",
-            subtitle = "Lead-hand vertical upward strike",
-            targetAngle = "75° - 105°",
-            targetRecovery = "< 0.21s",
-            howTo = "Dip lead shoulder slightly, bend knees, and explode upward driving fist toward opponent's chin from below.",
-            commonMistake = "Don't drop your hand below your waist before punching!",
-            surfaceColor = surfaceColor,
-            accentRed = accentRed,
-            accentPink = accentPink,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
-        )
-
-        PunchTutorialCard(
-            number = "6",
-            title = "RIGHT UPPERCUT",
-            subtitle = "Rear-hand vertical upward strike",
-            targetAngle = "75° - 105°",
-            targetRecovery = "< 0.31s",
-            howTo = "Drive off rear foot and thrust hips upward. Launch right fist vertically toward opponent's chin.",
-            commonMistake = "Use leg drive and hip thrust, not just arm strength.",
-            surfaceColor = surfaceColor,
-            accentRed = accentRed,
-            accentPink = accentPink,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary
-        )
+        PunchMotionEngine.sixPunchSpecs.forEach { spec ->
+            PunchTutorialCard(
+                spec = spec,
+                surfaceColor = surfaceColor,
+                accentRed = accentRed,
+                accentPink = accentPink,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary
+            )
+        }
     }
 }
 
 @Composable
 fun PunchTutorialCard(
-    number: String,
-    title: String,
-    subtitle: String,
-    targetAngle: String,
-    targetRecovery: String,
-    howTo: String,
-    commonMistake: String,
+    spec: PunchTutorialSpec,
     surfaceColor: Color,
     accentRed: Color,
     accentPink: Color,
@@ -370,7 +369,8 @@ fun PunchTutorialCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = surfaceColor),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(1.dp, Dojo.Border),
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -385,23 +385,33 @@ fun PunchTutorialCard(
                             .background(accentRed, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(number, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(spec.number, color = Dojo.OnPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text(title, color = textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(subtitle, color = textSecondary, fontSize = 10.sp)
+                        Text(spec.title, color = textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(spec.subtitle, color = Dojo.Muted, fontSize = 10.sp)
                     }
                 }
 
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFF0A2A3B), RoundedCornerShape(4.dp))
+                        .background(Dojo.CyanDeep, RoundedCornerShape(4.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("PUNCH $number", color = accentPink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("PUNCH ${spec.number}", color = accentPink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Interactive animated motion demonstration
+            PunchMotionStage(
+                punchType = spec.punchType,
+                height = 196.dp,
+                compact = false,
+                showControls = true
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -409,36 +419,43 @@ fun PunchTutorialCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF141414), RoundedCornerShape(8.dp))
+                    .background(Dojo.SurfaceAlt, RoundedCornerShape(8.dp))
+                    .border(1.dp, Dojo.Border, RoundedCornerShape(8.dp))
                     .padding(10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("TARGET ELBOW ANGLE", color = Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text(targetAngle, color = textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("TARGET ELBOW ANGLE", color = Dojo.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(spec.targetAngle, color = textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("TARGET GUARD RECOVERY", color = Color.Gray, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Text(targetRecovery, color = accentPink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("TARGET GUARD RECOVERY", color = Dojo.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(spec.targetRecovery, color = accentPink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                "How To Perform:\n$howTo",
+                "How To Perform:\n${spec.howTo}",
                 color = textSecondary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp
             )
 
             Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(14.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Dojo.Amber,
+                    modifier = Modifier.padding(top = 1.dp).size(14.dp)
+                )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    "Common Mistake: $commonMistake",
-                    color = Color(0xFFFFB74D),
-                    fontSize = 10.sp
+                    "Common Mistake: ${spec.commonMistake}",
+                    color = Dojo.Amber,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp
                 )
             }
         }
@@ -456,7 +473,8 @@ fun AiCoachHudSection(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(
             colors = CardDefaults.cardColors(containerColor = surfaceColor),
-            shape = RoundedCornerShape(12.dp)
+            border = BorderStroke(1.dp, Dojo.Border),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("HOW TO READ HUD DURING TRAINING", color = textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -464,14 +482,20 @@ fun AiCoachHudSection(
                 Text(
                     "Our AI camera tracks 33 body skeletal landmarks in real-time (60 FPS) to evaluate your form and technique.",
                     color = textSecondary,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                // Live animated AI Coach HUD simulator
+                AiCoachHudAnimation()
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 HudGuideItem(
                     title = "PUNCH ANGLE (Elbow Extension)",
-                    desc = "Measures arm extension on Jab / Strike. Target: 140° - 165°. Incomplete extension reduces form score.",
+                    desc = "Measures arm extension on Jab / Strike. Target: 140° - 165° (Hooks: 85° - 110°, Uppercuts: 75° - 105°). Incomplete extension reduces form score.",
                     accentPink = accentPink,
                     textPrimary = textPrimary,
                     textSecondary = textSecondary
