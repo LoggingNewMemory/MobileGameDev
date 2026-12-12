@@ -1,5 +1,15 @@
 package amba.dojo.pulse
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -105,20 +115,33 @@ fun DailyProgramScreen(
 ) {
     val program by TrainingRepository.programProgress.collectAsState()
     var previewingNextWeek by remember { mutableStateOf(false) }
-    val displayedWeek = if (previewingNextWeek) program.week + 1 else program.week
-    val routines = remember(program.level, displayedWeek) {
-        PresetExercises.dailyProgram(program.level, displayedWeek)
+    val currentWeekRoutines = remember(program.level, program.week) {
+        PresetExercises.dailyProgram(program.level, program.week)
+    }
+    val nextWeekRoutines = remember(program.level, program.week) {
+        PresetExercises.dailyProgram(program.level, program.week + 1)
     }
     val isMaxEarned = program.earnedLevel >= ProgramProgress.MAX_LEVEL
     val xpInLevel = program.points % ProgramProgress.POINTS_PER_LEVEL
     val levelProgress = if (isMaxEarned) 1f else xpInLevel.toFloat() / ProgramProgress.POINTS_PER_LEVEL.toFloat()
-    val currentDayIndex = (program.day - 1).coerceIn(0, routines.lastIndex)
+    val currentDayIndex = (program.day - 1).coerceIn(0, currentWeekRoutines.lastIndex)
     val repMultiplier = 1f + (program.level - 1) * 0.25f
     val repMultiplierLabel = if (repMultiplier % 1f == 0f) {
         "${repMultiplier.toInt()}.0x reps"
     } else {
         "${"%.2f".format(repMultiplier).trimEnd('0')}x reps"
     }
+
+    val buttonContainerColor by animateColorAsState(
+        targetValue = if (previewingNextWeek) Dojo.SurfaceAlt else Dojo.Red,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "ctaContainerColor"
+    )
+    val buttonContentColor by animateColorAsState(
+        targetValue = if (previewingNextWeek) Dojo.Dim else Color.White,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "ctaContentColor"
+    )
 
     Scaffold(containerColor = Dojo.Bg) { innerPadding ->
         Column(
@@ -139,10 +162,20 @@ fun DailyProgramScreen(
                     onClick = onNavigateBack
                 )
                 Text("7-Day Program", color = Dojo.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                DojoTag(
-                    text = if (previewingNextWeek) "WEEK $displayedWeek PREVIEW" else "WEEK ${program.week}",
-                    color = if (previewingNextWeek) Dojo.Muted else Dojo.CyanSoft
-                )
+                AnimatedContent(
+                    targetState = previewingNextWeek,
+                    transitionSpec = {
+                        fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(180, easing = FastOutSlowInEasing))
+                    },
+                    label = "weekHeaderTag"
+                ) { isPreview ->
+                    val weekNum = if (isPreview) program.week + 1 else program.week
+                    DojoTag(
+                        text = if (isPreview) "WEEK $weekNum PREVIEW" else "WEEK $weekNum",
+                        color = if (isPreview) Dojo.Muted else Dojo.CyanSoft
+                    )
+                }
             }
 
             Column(
@@ -228,36 +261,81 @@ fun DailyProgramScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MonoLabel(
-                        "WEEK $displayedWeek SCHEDULE (${routines.size} DAYS)",
-                        size = 10,
-                        color = if (previewingNextWeek) Dojo.Dim else Dojo.Muted,
-                        bold = true
-                    )
-                    MonoLabel(
-                        text = if (previewingNextWeek) "Back to Week ${program.week}" else "Preview next week drills",
-                        size = 9,
-                        color = Dojo.CyanSoft,
-                        bold = true,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { previewingNextWeek = !previewingNextWeek }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
+                    AnimatedContent(
+                        targetState = previewingNextWeek,
+                        transitionSpec = {
+                            val dir = if (targetState) 1 else -1
+                            (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { (it * 0.15f * dir).toInt() } +
+                                fadeIn(tween(260, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { (-it * 0.15f * dir).toInt() } +
+                                    fadeOut(tween(180, easing = FastOutSlowInEasing)))
+                        },
+                        label = "scheduleHeader"
+                    ) { isPreview ->
+                        val weekNum = if (isPreview) program.week + 1 else program.week
+                        val count = if (isPreview) nextWeekRoutines.size else currentWeekRoutines.size
+                        MonoLabel(
+                            "WEEK $weekNum SCHEDULE ($count DAYS)",
+                            size = 10,
+                            color = if (isPreview) Dojo.Dim else Dojo.Muted,
+                            bold = true
+                        )
+                    }
+                    AnimatedContent(
+                        targetState = previewingNextWeek,
+                        transitionSpec = {
+                            fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        },
+                        label = "previewToggle"
+                    ) { isPreview ->
+                        MonoLabel(
+                            text = if (isPreview) "Back to Week ${program.week}" else "Preview next week drills",
+                            size = 9,
+                            color = Dojo.CyanSoft,
+                            bold = true,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { previewingNextWeek = !previewingNextWeek }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
                 }
 
-                routines.forEachIndexed { index, routine ->
-                    val dayNumber = index + 1
-                    val isCurrent = !previewingNextWeek && dayNumber == program.day
-                    val isCompletedInCycle = !previewingNextWeek && dayNumber < program.day
-                    ProgramDayCard(
-                        dayNumber = dayNumber,
-                        routine = routine,
-                        isCurrent = isCurrent,
-                        isCompleted = isCompletedInCycle,
-                        isPreview = previewingNextWeek,
-                        onClick = { if (!previewingNextWeek) onStartDay(index) }
-                    )
+                AnimatedContent(
+                    targetState = previewingNextWeek,
+                    transitionSpec = {
+                        val direction = if (targetState) 1 else -1
+                        (slideInHorizontally(
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> (fullWidth * 0.22f * direction).toInt() }
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 280, delayMillis = 40, easing = FastOutSlowInEasing)
+                        )) togetherWith (slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> (-fullWidth * 0.22f * direction).toInt() }
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        )) using SizeTransform(clip = true)
+                    },
+                    label = "weekDrillsTransition"
+                ) { isPreview ->
+                    val weekRoutines = if (isPreview) nextWeekRoutines else currentWeekRoutines
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        weekRoutines.forEachIndexed { index, routine ->
+                            val dayNumber = index + 1
+                            val isCurrent = !isPreview && dayNumber == program.day
+                            val isCompletedInCycle = !isPreview && dayNumber < program.day
+                            ProgramDayCard(
+                                dayNumber = dayNumber,
+                                routine = routine,
+                                isCurrent = isCurrent,
+                                isCompleted = isCompletedInCycle,
+                                isPreview = isPreview,
+                                onClick = { if (!isPreview) onStartDay(index) }
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -271,26 +349,39 @@ fun DailyProgramScreen(
                     .height(52.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Dojo.Red,
-                    disabledContainerColor = Dojo.SurfaceAlt,
-                    disabledContentColor = Dojo.Dim
+                    containerColor = buttonContainerColor,
+                    contentColor = buttonContentColor,
+                    disabledContainerColor = buttonContainerColor,
+                    disabledContentColor = buttonContentColor
                 )
             ) {
-                Icon(
-                    imageVector = if (previewingNextWeek) Icons.Default.Lock else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = if (previewingNextWeek) Dojo.Dim else Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (previewingNextWeek) "PREVIEW ONLY • WEEK $displayedWeek" else "START DAY ${program.day}",
-                    color = if (previewingNextWeek) Dojo.Dim else Color.White,
-                    fontFamily = Dojo.Mono,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
+                AnimatedContent(
+                    targetState = previewingNextWeek,
+                    transitionSpec = {
+                        fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(180, easing = FastOutSlowInEasing))
+                    },
+                    label = "ctaButtonContent"
+                ) { isPreview ->
+                    val weekNum = if (isPreview) program.week + 1 else program.week
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (isPreview) Icons.Default.Lock else Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = buttonContentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (isPreview) "PREVIEW ONLY • WEEK $weekNum" else "START DAY ${program.day}",
+                            color = buttonContentColor,
+                            fontFamily = Dojo.Mono,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
             }
         }
     }
