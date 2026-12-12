@@ -26,8 +26,9 @@ Output (one file per video, timeline preserved; frames without a person are NaN)
     <out_root>/index.csv
 
 Usage:
-    python extract_skeletons.py --videos /path/to/dataset --out skeletons
-    python extract_skeletons.py --videos /path/to/dataset --out skeletons --model heavy --preview
+    python extract_skeletons.py
+    python extract_skeletons.py --videos Boxing --idle Idle --out skeletons
+    python extract_skeletons.py --videos Boxing --idle Idle --out skeletons --model heavy --preview
 """
 
 import argparse
@@ -153,7 +154,8 @@ def extract_video(path, model_path, max_side, min_conf, preview_path=None):
 
 def main():
     ap = argparse.ArgumentParser(description="Extract BlazePose skeletons with MediaPipe Pose Landmarker")
-    ap.add_argument("--videos", required=True, help="dataset root with one folder per label")
+    ap.add_argument("--videos", default="Boxing", help="boxing dataset root with one folder per label (default: Boxing)")
+    ap.add_argument("--idle", default="Idle", help="optional folder of Guard / Idle videos (default: Idle; pass '' to skip)")
     ap.add_argument("--out", default="skeletons")
     ap.add_argument("--model", choices=list(MODEL_URLS), default="full",
                     help="'full' is closest to ML Kit's on-device model; 'heavy' is cleaner but slower")
@@ -164,11 +166,19 @@ def main():
     args = ap.parse_args()
 
     model_path = ensure_model(args.model, os.path.join(args.out, "_models"))
-    rows = []
+    sources = []
+    seen_dirs = set()
     for folder in sorted(os.listdir(args.videos)):
         cat_dir = os.path.join(args.videos, folder)
         if not os.path.isdir(cat_dir) or folder.startswith(("_", ".")):
             continue
+        seen_dirs.add(os.path.realpath(cat_dir))
+        sources.append((folder, cat_dir))
+    if args.idle and os.path.isdir(args.idle) and os.path.realpath(args.idle) not in seen_dirs:
+        sources.append((os.path.basename(os.path.normpath(args.idle)), args.idle))
+
+    rows = []
+    for folder, cat_dir in sources:
         for vf in sorted(f for f in os.listdir(cat_dir) if f.lower().endswith(VIDEO_EXT)):
             label = "Guard / Idle" if folder.lower() in ("idle", "guard", "negatives") else resolve_video_label(folder, vf)
             out_dir = os.path.join(args.out, label.replace("/", "-").replace(" ", "_"))

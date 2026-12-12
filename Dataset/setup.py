@@ -35,7 +35,7 @@ def find_python():
 
 def main():
     print("=" * 60)
-    print("DojoPulse AI Movement Training Setup (Boxing and Swimming)")
+    print("DojoPulse Boxing AI Movement Training Setup")
     print("=" * 60)
 
     python_bin = find_python()
@@ -70,13 +70,10 @@ def main():
     print(f"    source {os.path.join(VENV_DIR, 'bin', 'activate.fish')}")
     print("\nTo activate in Bash / Zsh:")
     print(f"    source {os.path.join(VENV_DIR, 'bin', 'activate')}")
-    print("\nTo run training:")
-    print(f"    {venv_python} train.py --sport all")
-    print(f"    # To retrain with refreshed cache:")
-    print(f"    {venv_python} train.py --sport boxing --force")
-    print("\nv2 pipeline (recommended, see docs/PUNCH_DEFINITIONS.md):")
-    print(f"    {venv_python} extract_skeletons.py --videos <dataset_dir> --out skeletons --preview")
-    print(f"    {venv_python} train_v2.py --skeletons skeletons --out models_v2 --cv")
+    print("\nTo extract skeletons and train (see docs/PUNCH_DEFINITIONS.md):")
+    print(f"    {venv_python} extract_skeletons.py --videos Boxing --idle Idle --out skeletons")
+    print(f"    {venv_python} train.py --skeletons skeletons --out models --cv")
+    print(f"    {venv_python} train.py --skeletons skeletons --out models --cv --final-all --install-to ../AppSource/app/src/main/assets")
     print("=" * 60)
 
 if __name__ == "__main__":

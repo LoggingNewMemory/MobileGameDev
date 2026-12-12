@@ -196,9 +196,9 @@ Pipeline:
 ```bash
 cd Dataset
 python setup.py                                   # venv
-python extract_skeletons.py --videos <drive_dataset_dir> --out skeletons --preview
-python train_v2.py --skeletons skeletons --out models_v2 --cv
-python train_v2.py --skeletons skeletons --out models_v2 --install-to ../AppSource/app/src/main/assets
+python extract_skeletons.py --videos Boxing --idle Idle --out skeletons --preview
+python train.py --skeletons skeletons --out models --cv
+python train.py --skeletons skeletons --out models --cv --final-all --install-to ../AppSource/app/src/main/assets
 ```
 
 `--preview` writes overlay videos. Wrists drawn **red** have confidence below 0.65, so the phone would

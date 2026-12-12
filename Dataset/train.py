@@ -1,528 +1,445 @@
 #!/usr/bin/env python3
 """
-DojoPulse AI Movement Training Pipeline (Boxing and Swimming)
-Extracts 3D pose landmarks from training videos using MediaPipe,
-normalizes biomechanical coordinates, builds temporal action sequences,
-trains neural network classifiers with GPU acceleration (RTX 4060),
-and exports TensorFlow Lite (.tflite) models and metadata for Android Native integration.
+DojoPulse boxing classifier — trains on BlazePose skeletons produced by extract_skeletons.py.
+
+Design highlights:
+  1. Fixed-rate timeline: every track is resampled to 30 fps from real timestamps, and wrist velocities are
+     expressed per 1/30 s in isotropic (width-normalized) coordinates — matching AIPoseMovementClassifier.kt.
+  2. Event-centred windows: positives are 16-frame windows ending 1–5 frames after an outbound wrist-speed
+     peak of the labelled arm, matching when StrikeDetector.kt queries the model.
+  3. Hard negatives: low-motion guard windows, retractions, wind-up dips, and dedicated Idle recordings are
+     labelled "Guard / Idle".
+  4. Raw-skeleton augmentation: mirror (L↔R with label swap), ±45° 3D yaw, ±10° camera roll, scale, landmark
+     jitter, time-warp, and frame dropping (simulates 15 fps / motion blur).
+  5. Video-level split: windows from one video never appear in both train and validation (--cv runs
+     leave-one-video-out cross-validation per class; --final-all trains the exported model on all videos).
+  6. Temporal model: dilated causal TCN (TFLite built-in ops only, 16×68 input).
+
+Outputs:
+  boxing_classifier.tflite, boxing_classifier_quantized.tflite,
+  boxing_classifier_labels.txt, boxing_classifier_metadata.json
+
+Usage:
+  python extract_skeletons.py
+  python train.py --cv
+  python train.py --cv --final-all --install-to ../AppSource/app/src/main/assets
 """
 
-import os
-import sys
-import glob
-
-# Ensure nvidia CUDA/cuDNN libraries installed via pip in .venv are linked for GPU acceleration
-venv_nvidia = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".venv/lib/python3.11/site-packages/nvidia")
-cuda_nvcc = os.path.join(venv_nvidia, "cuda_nvcc")
-if "LD_CONFIGURED" not in os.environ and os.path.isdir(venv_nvidia):
-    libs = glob.glob(f"{venv_nvidia}/*/lib")
-    current_ld = os.environ.get("LD_LIBRARY_PATH", "")
-    new_ld = ":".join(libs) + (f":{current_ld}" if current_ld else "")
-    env = os.environ.copy()
-    env["LD_LIBRARY_PATH"] = new_ld
-    env["LD_CONFIGURED"] = "1"
-    if os.path.isdir(cuda_nvcc):
-        env["XLA_FLAGS"] = f"--xla_gpu_cuda_data_dir={cuda_nvcc}"
-    os.execve(sys.executable, [sys.executable] + sys.argv, env)
-
-if os.path.isdir(cuda_nvcc) and "--xla_gpu_cuda_data_dir" not in os.environ.get("XLA_FLAGS", ""):
-    os.environ["XLA_FLAGS"] = f"--xla_gpu_cuda_data_dir={cuda_nvcc} {os.environ.get('XLA_FLAGS', '')}".strip()
-
-import json
-import shutil
 import argparse
+import glob
+import json
+import os
+import shutil
+import sys
+
+# Link pip-installed NVIDIA CUDA/cuDNN libs inside .venv when available (safe no-op on CPU-only setups).
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_VENV_NVIDIA = os.path.join(_SCRIPT_DIR, ".venv/lib/python3.11/site-packages/nvidia")
+_CUDA_NVCC = os.path.join(_VENV_NVIDIA, "cuda_nvcc")
+if "LD_CONFIGURED" not in os.environ and os.path.isdir(_VENV_NVIDIA):
+    _libs = glob.glob(f"{_VENV_NVIDIA}/*/lib")
+    _current_ld = os.environ.get("LD_LIBRARY_PATH", "")
+    _env = os.environ.copy()
+    _env["LD_LIBRARY_PATH"] = ":".join(_libs) + (f":{_current_ld}" if _current_ld else "")
+    _env["LD_CONFIGURED"] = "1"
+    if os.path.isdir(_CUDA_NVCC):
+        _env["XLA_FLAGS"] = f"--xla_gpu_cuda_data_dir={_CUDA_NVCC}"
+    os.execve(sys.executable, [sys.executable] + sys.argv, _env)
+
+if os.path.isdir(_CUDA_NVCC) and "--xla_gpu_cuda_data_dir" not in os.environ.get("XLA_FLAGS", ""):
+    os.environ["XLA_FLAGS"] = f"--xla_gpu_cuda_data_dir={_CUDA_NVCC} {os.environ.get('XLA_FLAGS', '')}".strip()
+
 import numpy as np
-import cv2
-import mediapipe as mp
-import tensorflow as tf
-from tensorflow import keras
-from tensorflow.keras import layers
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report, confusion_matrix
 
-# Enable GPU Memory Growth for RTX 4060 Laptop GPU
-gpus = tf.config.list_physical_devices('GPU')
-if gpus:
+sys.path.insert(0, _SCRIPT_DIR)
+from pose_features import (BOXING_LABELS, FEATURE_DIM, IDLE_LABEL, LABEL_ARM, LANDMARK_INDICES,  # noqa: E402
+                           MIRROR_LABEL, REFERENCE_FPS, WINDOW_SIZE, L_SHO, R_SHO, L_WRI, R_WRI,
+                           mirror_sequence, resample_uniform, sequence_features, to_isotropic,
+                           wrist_speed_sw)
+
+PEAK_SPEED_SW = 3.0        # same order as StrikeDetectorConfig.minPeakSpeed
+IDLE_MAX_SPEED_SW = 1.2    # both wrists slower than this for the whole window → guard / idle
+END_OFFSETS = (1, 2, 3, 4, 5)
+
+
+def configure_gpu():
+    """Enable TensorFlow GPU memory growth if a CUDA device is available."""
+    import tensorflow as tf
+    gpus = tf.config.list_physical_devices("GPU")
+    if gpus:
+        try:
+            for gpu in gpus:
+                tf.config.experimental.set_memory_growth(gpu, True)
+            print(f"[GPU] CUDA acceleration active: {len(gpus)} GPU(s) -> {gpus[0].name}")
+        except RuntimeError as e:
+            print(f"[GPU] Warning setting memory growth: {e}")
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Data loading
+# ----------------------------------------------------------------------------------------------------------
+
+def load_tracks(skeleton_root, min_arm_vis=0.35):
+    tracks = []
+    for path in sorted(glob.glob(os.path.join(skeleton_root, "**", "*.npz"), recursive=True)):
+        if os.path.basename(os.path.dirname(path)) == "_models":
+            continue
+        d = np.load(path)  # written by extract_skeletons.py; only numeric/unicode arrays, no pickle
+        label = str(d["label"])
+        if label not in BOXING_LABELS:
+            print(f"[WARN] {path}: unknown label '{label}', skipped")
+            continue
+        lm = d["landmarks"]
+        if label in LABEL_ARM:
+            arm_vis = float(np.nanmean(lm[:, LABEL_ARM[label], 3]))
+            if arm_vis < min_arm_vis:
+                print(f"[SKIP] {d['source']} ({label}): punching wrist visibility {arm_vis:.2f} < {min_arm_vis}")
+                continue
+        w = int(d["width"]) if "width" in d else 0
+        h = int(d["height"]) if "height" in d else 0
+        segs = resample_uniform(d["t_ms"], lm, REFERENCE_FPS)
+        segs = [to_isotropic(s, w, h) for s in segs if len(s) >= WINDOW_SIZE + 6]
+        if segs:
+            tracks.append(dict(path=path, video=str(d["source"]), label=label, segments=segs))
+    return tracks
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Augmentation on raw (T, 33, 4) sequences
+# ----------------------------------------------------------------------------------------------------------
+
+def augment(seq, rng):
+    s = seq.copy()
+    # 3D yaw around torso vertical Y-axis (±45°) to cover oblique stances (MediaPipe z ~2.2x x scale)
+    yaw = np.deg2rad(rng.uniform(-45, 45))
+    cy, sy = np.cos(yaw), np.sin(yaw)
+    cxz = np.array([((s[:, 11, 0] + s[:, 12, 0]) / 2).mean(), ((s[:, 11, 2] + s[:, 12, 2]) / 2).mean()], dtype=np.float32)
+    dx = s[..., 0] - cxz[0]
+    dz = (s[..., 2] - cxz[1]) * 0.45
+    s[..., 0] = cxz[0] + cy * dx - sy * dz
+    s[..., 2] = cxz[1] + (sy * dx + cy * dz) * (1.0 / 0.45)
+    # in-plane rotation (camera roll) about the shoulder midpoint, ±10°
+    ang = np.deg2rad(rng.uniform(-10, 10))
+    c, si = np.cos(ang), np.sin(ang)
+    centre = ((s[:, 11, :2] + s[:, 12, :2]) / 2).mean(axis=0)
+    xy = s[..., :2] - centre
+    s[..., 0] = centre[0] + c * xy[..., 0] - si * xy[..., 1]
+    s[..., 1] = centre[1] + si * xy[..., 0] + c * xy[..., 1]
+    # global scale (distance to camera)
+    k = rng.uniform(0.8, 1.2)
+    s[..., :3] = (s[..., :3] - np.r_[centre, 0]) * k + np.r_[centre, 0]
+    # landmark jitter: ML Kit is noisier than MediaPipe-heavy; z noisier than x/y
+    s[..., 0:2] += rng.normal(0, 0.008, s[..., 0:2].shape)
+    s[..., 2] += rng.normal(0, 0.018, s[..., 2].shape)
+    # time warp (punch speed variation) 0.8×–1.25×
+    warp = rng.uniform(0.8, 1.25)
+    t_src = np.arange(len(s))
+    t_new = np.arange(0, len(s) - 1, warp)
+    flat = s.reshape(len(s), -1)
+    s = np.stack([np.interp(t_new, t_src, flat[:, j]) for j in range(flat.shape[1])], 1).reshape(len(t_new), 33, -1)
+    # frame dropping + hold (15 fps camera / blur dropouts)
+    if rng.random() < 0.5:
+        drop = rng.random(len(s)) < 0.25
+        drop[0] = False
+        for i in np.where(drop)[0]:
+            s[i] = s[i - 1]
+    return s.astype(np.float32)
+
+
+def is_outbound_punch(s, pk, lab):
+    """True if the peak corresponds to an outbound strike rather than a retraction or wind-up dip."""
+    w_idx = LABEL_ARM[lab]
+    s_idx = L_SHO if w_idx == L_WRI else R_SHO
+    o_idx = R_SHO if w_idx == L_WRI else L_SHO
+    v = wrist_speed_sw(s, w_idx)
+    a = pk
+    while a > 0 and v[a - 1] < v[a] and pk - a < 10:
+        a -= 1
+    b = pk
+    while b < len(v) - 1 and v[b + 1] < v[b] and b - pk < 8:
+        b += 1
+    if b - a < 2:
+        return False
+    sw = float(np.linalg.norm(s[a, L_SHO, :2] - s[a, R_SHO, :2])) + 1e-6
+    disp = float(np.linalg.norm(s[b, w_idx, :3] - s[a, w_idx, :3])) / sw
+    if disp < 0.20:
+        return False
+    rise = float(s[a, w_idx, 1] - s[b, w_idx, 1]) / sw
+    reach_a = float(np.linalg.norm(s[a, w_idx, :3] - s[a, s_idx, :3])) / sw
+    reach_b = float(np.linalg.norm(s[b, w_idx, :3] - s[b, s_idx, :3])) / sw
+    dz = float(s[a, w_idx, 2] - s[b, w_idx, 2]) / sw
+    dx_sign = 1.0 if s[a, o_idx, 0] >= s[a, s_idx, 0] else -1.0
+    across = float(s[b, w_idx, 0] - s[a, w_idx, 0]) * dx_sign / sw
+    if "Upper" in lab:
+        return rise > 0.20
+    if "Hook" in lab:
+        return across > 0.15 or (rise > -0.25 and reach_b >= reach_a - 0.1)
+    return (reach_b - reach_a > 0.10) or (dz > 0.25) or (abs(s[b, w_idx, 0] - s[a, w_idx, 0]) / sw > 0.35 and rise > -0.35)
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Windowing
+# ----------------------------------------------------------------------------------------------------------
+
+def windows_from_segment(seg, label, rng, n_aug, use_mirror):
+    """Returns list of (window_features (16,68), label)."""
+    out = []
+    variants = [(seg, label)]
+    if use_mirror:
+        variants.append((mirror_sequence(seg), MIRROR_LABEL[label]))
+    for base, lab in variants:
+        for a in range(n_aug + 1):
+            s = base if a == 0 else augment(base, rng)
+            if len(s) < WINDOW_SIZE + 6:
+                continue
+            feats = sequence_features(s, REFERENCE_FPS)
+            vl, vr = wrist_speed_sw(s, L_WRI), wrist_speed_sw(s, R_WRI)
+            vmax = np.maximum(vl, vr)
+
+            if lab == IDLE_LABEL:
+                for end in range(WINDOW_SIZE, len(s) + 1, 4):
+                    out.append((feats[end - WINDOW_SIZE:end], lab))
+                continue
+
+            v_arm = vl if LABEL_ARM[lab] == L_WRI else vr
+            peaks = find_peaks(v_arm, PEAK_SPEED_SW, min_distance=8)
+            for p in peaks:
+                if p < 6:
+                    continue
+                if is_outbound_punch(s, p, lab):
+                    for off in END_OFFSETS:
+                        end = p + off
+                        if WINDOW_SIZE <= end <= len(s):
+                            out.append((feats[end - WINDOW_SIZE:end], lab))
+                else:
+                    # Retractions and wind-up dips become hard negatives
+                    end = p + 3
+                    if WINDOW_SIZE <= end <= len(s):
+                        out.append((feats[end - WINDOW_SIZE:end], IDLE_LABEL))
+            # negatives from the same clip: calm stretches (guard between reps)
+            for end in range(WINDOW_SIZE, len(s) + 1, 6):
+                if vmax[end - WINDOW_SIZE:end].max() < IDLE_MAX_SPEED_SW:
+                    out.append((feats[end - WINDOW_SIZE:end], IDLE_LABEL))
+    return out
+
+
+def find_peaks(v, height, min_distance):
     try:
-        for gpu in gpus:
-            tf.config.experimental.set_memory_growth(gpu, True)
-        print(f"[GPU] CUDA Acceleration ACTIVE: Using {len(gpus)} GPU(s) -> {gpus[0].name}")
-    except RuntimeError as e:
-        print(f"[GPU] Warning setting memory growth: {e}")
-else:
-    print("[GPU] Note: No GPU detected, using CPU fallback.")
+        from scipy.signal import find_peaks as sp_find
+        idx, _ = sp_find(v, height=height, distance=min_distance, prominence=height * 0.5)
+        return list(idx)
+    except ImportError:
+        idx = [i for i in range(1, len(v) - 1) if v[i] >= height and v[i] >= v[i - 1] and v[i] > v[i + 1]]
+        kept = []
+        for i in sorted(idx, key=lambda j: -v[j]):
+            if all(abs(i - k) >= min_distance for k in kept):
+                kept.append(i)
+        return sorted(kept)
 
-DATASET_ROOT = os.path.dirname(os.path.abspath(__file__))
-MODELS_DIR = os.path.join(DATASET_ROOT, "models")
-CACHE_DIR = os.path.join(DATASET_ROOT, "cache")
-APP_ASSETS_DIR = "/home/yamada/CODE/BINUS/MobileGameDev/AppSource/app/src/main/assets"
 
-# 13 Landmark indices corresponding to ML Kit and MediaPipe Pose
-LANDMARK_INDICES = [
-    0,   # NOSE
-    11,  # LEFT_SHOULDER
-    12,  # RIGHT_SHOULDER
-    13,  # LEFT_ELBOW
-    14,  # RIGHT_ELBOW
-    15,  # LEFT_WRIST
-    16,  # RIGHT_WRIST
-    23,  # LEFT_HIP
-    24,  # RIGHT_HIP
-    25,  # LEFT_KNEE
-    26,  # RIGHT_KNEE
-    27,  # LEFT_ANKLE
-    28   # RIGHT_ANKLE
-]
+def build_split(tracks, val_videos, rng, n_aug):
+    Xtr, ytr, Xva, yva = [], [], [], []
+    lab2id = {l: i for i, l in enumerate(BOXING_LABELS)}
+    for tr in tracks:
+        is_val = tr["video"] in val_videos
+        for seg in tr["segments"]:
+            ws = windows_from_segment(seg, tr["label"], rng, 0 if is_val else n_aug, use_mirror=not is_val)
+            for w, lab in ws:
+                (Xva if is_val else Xtr).append(w)
+                (yva if is_val else ytr).append(lab2id[lab])
+    as_np = lambda X, y: (np.asarray(X, np.float32).reshape(-1, WINDOW_SIZE, FEATURE_DIM), np.asarray(y, np.int32))
+    return (*as_np(Xtr, ytr), *as_np(Xva, yva))
 
-WINDOW_SIZE = 16  # 16 frames window (~0.5s at 30 fps)
-FEATURE_DIM = 68  # 39 coords + 8 angles + 15 relative vectors + 6 wrist velocities
 
-def calculate_angle_3d(a, b, c):
-    """Calculate angle in degrees between vector BA and BC."""
-    ba = a - b
-    bc = c - b
-    norm_ba = np.linalg.norm(ba)
-    norm_bc = np.linalg.norm(bc)
-    if norm_ba < 1e-6 or norm_bc < 1e-6:
-        return 0.0
-    cosine = np.dot(ba, bc) / (norm_ba * norm_bc)
-    cosine = np.clip(cosine, -1.0, 1.0)
-    return float(np.degrees(np.arccos(cosine)))
-
-def extract_frame_features(landmarks_33, prev_landmarks_33=None):
-    """
-    Computes invariant normalized features from 33 raw (x,y,z) landmarks.
-    Output: 68-element 1D numpy array:
-      - 39 coords (13 keypoints * 3)
-      - 8 biomechanical joint angles (normalized to [0, 1])
-      - 15 relative vectors (wrist to shoulder, nose, opposite wrist)
-      - 6 wrist velocities: Left wrist (dx, dy, dz) + Right wrist (dx, dy, dz) normalized by body scale
-    """
-    pts = np.zeros((33, 3), dtype=np.float32)
-    for idx in range(33):
-        pts[idx] = landmarks_33[idx][:3]
-
-    # Midpoint of hips (23, 24) and shoulders (11, 12)
-    hip_mid = (pts[23] + pts[24]) / 2.0
-    shoulder_mid = (pts[11] + pts[12]) / 2.0
-    center = (hip_mid + shoulder_mid) / 2.0
-
-    torso_scale = np.linalg.norm(shoulder_mid - hip_mid)
-    shoulder_width = np.linalg.norm(pts[11] - pts[12])
-    scale = torso_scale if torso_scale > 0.05 else shoulder_width
-    if scale < 0.01:
-        scale = 1.0
-
-    # Normalized keypoint positions (13 keypoints * 3 = 39 features)
-    norm_keypoints = []
-    for idx in LANDMARK_INDICES:
-        norm_pt = (pts[idx] - center) / scale
-        norm_keypoints.extend(norm_pt.tolist())
-
-    # Biomechanical angles (8 angles, normalized to [0, 1])
-    angles = [
-        calculate_angle_3d(pts[11], pts[13], pts[15]) / 180.0, # Left elbow
-        calculate_angle_3d(pts[12], pts[14], pts[16]) / 180.0, # Right elbow
-        calculate_angle_3d(pts[23], pts[11], pts[13]) / 180.0, # Left shoulder
-        calculate_angle_3d(pts[24], pts[12], pts[14]) / 180.0, # Right shoulder
-        calculate_angle_3d(pts[11], pts[23], pts[25]) / 180.0, # Left hip
-        calculate_angle_3d(pts[12], pts[24], pts[26]) / 180.0, # Right hip
-        calculate_angle_3d(pts[23], pts[25], pts[27]) / 180.0, # Left knee
-        calculate_angle_3d(pts[24], pts[26], pts[28]) / 180.0  # Right knee
-    ]
-
-    # Relative vectors (normalized by scale)
-    # Wrists relative to shoulders, nose, and each other
-    rel_vectors = []
-    rel_vectors.extend(((pts[15] - pts[11]) / scale).tolist()) # L wrist - L shoulder
-    rel_vectors.extend(((pts[16] - pts[12]) / scale).tolist()) # R wrist - R shoulder
-    rel_vectors.extend(((pts[15] - pts[0]) / scale).tolist())  # L wrist - Nose
-    rel_vectors.extend(((pts[16] - pts[0]) / scale).tolist())  # R wrist - Nose
-    rel_vectors.extend(((pts[15] - pts[16]) / scale).tolist()) # L wrist - R wrist
-
-    # Instantaneous wrist velocities (normalized by scale)
-    wrist_vel = []
-    if prev_landmarks_33 is not None:
-        prev_pts = np.zeros((33, 3), dtype=np.float32)
-        for idx in range(33):
-            prev_pts[idx] = prev_landmarks_33[idx][:3]
-        wrist_vel.extend(((pts[15] - prev_pts[15]) / scale).tolist()) # L wrist dx, dy, dz
-        wrist_vel.extend(((pts[16] - prev_pts[16]) / scale).tolist()) # R wrist dx, dy, dz
-    else:
-        wrist_vel.extend([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-
-    features = np.array(norm_keypoints + angles + rel_vectors + wrist_vel, dtype=np.float32)
-    return features
-
-def extract_video_landmarks(video_path):
-    """Extract raw 33 landmarks for every frame of a video, with disk caching."""
-    raw_cache_dir = os.path.join(CACHE_DIR, "raw_landmarks")
-    os.makedirs(raw_cache_dir, exist_ok=True)
-    basename = os.path.splitext(os.path.basename(video_path))[0]
-    parent = os.path.basename(os.path.dirname(video_path)).replace(" ", "_")
-    cache_path = os.path.join(raw_cache_dir, f"{parent}_{basename}.npy")
-
-    if os.path.exists(cache_path):
-        return np.load(cache_path)
-
-    mp_pose = mp.solutions.pose
-    pose = mp_pose.Pose(
-        static_image_mode=False,
-        model_complexity=1,
-        smooth_landmarks=True,
-        min_detection_confidence=0.5,
-        min_tracking_confidence=0.5
-    )
-
-    cap = cv2.VideoCapture(video_path)
-    video_frames = []
-
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
-        # Downscale 4K / high-res frames for fast and reliable pose tracking
-        h, w = frame.shape[:2]
-        if max(h, w) > 1280:
-            scale = 1280.0 / max(h, w)
-            frame = cv2.resize(frame, (int(w * scale), int(h * scale)))
-
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        res = pose.process(rgb)
-        if res.pose_landmarks:
-            frame_lm = []
-            for lm in res.pose_landmarks.landmark:
-                frame_lm.append([lm.x, lm.y, lm.z, lm.visibility])
-            video_frames.append(frame_lm)
-
-    cap.release()
-    pose.close()
-    arr = np.array(video_frames, dtype=np.float32)
-    np.save(cache_path, arr)
-    return arr
-
-def resolve_video_label(sport_name, category, filename):
-    """
-    Resolves the true label for a video file.
-    Legacy iPhone recordings IMG_3668, IMG_3669, IMG_3673 in 'Left Jab' are physically uppercuts.
-    Legacy iPhone recordings IMG_3675, IMG_3677, IMG_3678 in 'Left Uppercut' are physically jabs.
-    New recordings (and any other files) follow their folder name.
-    """
-    if sport_name == "Boxing":
-        if filename.startswith(("IMG_3668", "IMG_3669", "IMG_3673")):
-            return "Left Uppercut"
-        if filename.startswith(("IMG_3675", "IMG_3677", "IMG_3678")):
-            return "Left Jab"
-    return category
-
-def process_dataset(sport_name, categories, force_refresh=False):
-    """
-    Loads or extracts cached landmarks for a given sport.
-    Returns X (samples, WINDOW_SIZE, FEATURE_DIM) and y (samples,).
-    """
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    cache_file = os.path.join(CACHE_DIR, f"{sport_name.lower()}_landmarks.npz")
-    sport_dir = os.path.join(DATASET_ROOT, sport_name)
-
-    if not force_refresh and os.path.exists(cache_file):
-        print(f"[OK] Loading cached landmark data from {cache_file}...")
-        data = np.load(cache_file, allow_pickle=True)
-        return data["X"], data["y"], list(data["labels"])
-
-    print(f"[*] Extracting landmarks from {sport_name} videos (force_refresh={force_refresh})...")
-
-    if sport_name == "Boxing":
-        all_labels_list = list(categories) + ["Guard / Idle"]
-    else:
-        all_labels_list = list(categories)
-
-    label_to_id = {cat: idx for idx, cat in enumerate(all_labels_list)}
-    class_windows = {lbl: [] for lbl in all_labels_list}
-
-    for cat in categories:
-        cat_dir = os.path.join(sport_dir, cat)
-        if not os.path.isdir(cat_dir):
-            print(f"    [WARN] Skipping missing category folder: {cat_dir}")
+def pick_val_videos(tracks, rng, fold=None):
+    """One held-out video per class (rotating with `fold` for cross-validation)."""
+    by_label = {}
+    for t in tracks:
+        by_label.setdefault(t["label"], []).append(t["video"])
+    val = set()
+    for lab, vids in by_label.items():
+        vids = sorted(set(vids))
+        if len(vids) < 2:
+            print(f"[WARN] '{lab}' has only {len(vids)} video(s); it cannot be validated on unseen footage")
             continue
+        val.add(vids[fold % len(vids)] if fold is not None else vids[rng.integers(len(vids))])
+    return val
 
-        video_files = [f for f in sorted(os.listdir(cat_dir)) if f.lower().endswith(('.mov', '.mp4', '.avi'))]
-        print(f"  Category: '{cat}' ({len(video_files)} videos)")
 
-        for vf in video_files:
-            vpath = os.path.join(cat_dir, vf)
-            target_label = resolve_video_label(sport_name, cat, vf)
-            print(f"    -> Extracting: {vf} (Mapped to: '{target_label}') ...", end="", flush=True)
-            raw_frames = extract_video_landmarks(vpath)
-            print(f" {len(raw_frames)} frames captured.")
+# ----------------------------------------------------------------------------------------------------------
+# Model
+# ----------------------------------------------------------------------------------------------------------
 
-            if len(raw_frames) < WINDOW_SIZE:
-                continue
+def build_model(num_classes, arch="tcn"):
+    import tensorflow as tf
+    from tensorflow.keras import layers, regularizers
 
-            frame_features = []
-            for f_idx in range(len(raw_frames)):
-                prev_f = raw_frames[f_idx - 1] if f_idx > 0 else None
-                frame_features.append(extract_frame_features(raw_frames[f_idx], prev_f))
-            frame_features = np.array(frame_features, dtype=np.float32)
-
-            # Calculate wrist motion per frame
-            lw = raw_frames[:, 15, :3]
-            rw = raw_frames[:, 16, :3]
-            lw_disp = np.linalg.norm(np.diff(lw, axis=0, prepend=lw[0:1]), axis=1)
-            rw_disp = np.linalg.norm(np.diff(rw, axis=0, prepend=rw[0:1]), axis=1)
-            max_disp = np.maximum(lw_disp, rw_disp)
-
-            stride = 2 if sport_name == "Boxing" else 3
-            num_windows = (len(frame_features) - WINDOW_SIZE) // stride + 1
-
-            if sport_name == "Boxing":
-                w_disps = [np.mean(max_disp[i*stride : i*stride + WINDOW_SIZE]) for i in range(num_windows)]
-                p25 = np.percentile(w_disps, 25)
-                p40 = np.percentile(w_disps, 40)
-
-                for w_idx in range(num_windows):
-                    start = w_idx * stride
-                    window = frame_features[start : start + WINDOW_SIZE]
-                    d = w_disps[w_idx]
-
-                    if d >= p40:
-                        class_windows[target_label].append(window)
-                    elif d <= p25:
-                        class_windows["Guard / Idle"].append(window)
-            else:
-                for w_idx in range(num_windows):
-                    start = w_idx * stride
-                    window = frame_features[start : start + WINDOW_SIZE]
-                    class_windows[target_label].append(window)
-
-    # For Boxing, also process dedicated recordings from Dataset/Idle
-    idle_dir = os.path.join(DATASET_ROOT, "Idle")
-    if sport_name == "Boxing" and os.path.isdir(idle_dir):
-        idle_files = [f for f in sorted(os.listdir(idle_dir)) if f.lower().endswith(('.mov', '.mp4', '.avi'))]
-        print(f"  Category: 'Guard / Idle' (incorporating {len(idle_files)} dedicated Idle videos from Dataset/Idle)...")
-        for vf in idle_files:
-            vpath = os.path.join(idle_dir, vf)
-            raw_frames = extract_video_landmarks(vpath)
-            if len(raw_frames) < WINDOW_SIZE:
-                continue
-            frame_features = []
-            for f_idx in range(len(raw_frames)):
-                prev_f = raw_frames[f_idx - 1] if f_idx > 0 else None
-                frame_features.append(extract_frame_features(raw_frames[f_idx], prev_f))
-            frame_features = np.array(frame_features, dtype=np.float32)
-
-            stride = 4  # Stride of 4 for diverse idle samples
-            num_windows = (len(frame_features) - WINDOW_SIZE) // stride + 1
-            for w_idx in range(num_windows):
-                start = w_idx * stride
-                window = frame_features[start : start + WINDOW_SIZE]
-                class_windows["Guard / Idle"].append(window)
-
-    print("\n  Class distribution before augmentation:")
-    for lbl in all_labels_list:
-        print(f"    {lbl}: {len(class_windows[lbl])} windows")
-
-    all_windows = []
-    all_labels = []
-
-    target_samples_per_strike = 950
-    target_samples_guard = max(1500, len(class_windows.get("Guard / Idle", [])))
-
-    for lbl in all_labels_list:
-        windows = class_windows[lbl]
-        cid = label_to_id[lbl]
-        target_count = target_samples_guard if lbl == "Guard / Idle" else target_samples_per_strike
-
-        if len(windows) == 0:
-            continue
-
-        for w in windows:
-            all_windows.append(w)
-            all_labels.append(cid)
-
-        # Augmentation to balance class representation
-        while len(windows) < target_count:
-            idx = np.random.randint(0, len(windows))
-            jitter = np.random.normal(0, 0.015, windows[idx].shape).astype(np.float32)
-            aug_w = windows[idx] + jitter
-            windows.append(aug_w)
-            all_windows.append(aug_w)
-            all_labels.append(cid)
-
-    X = np.array(all_windows, dtype=np.float32)
-    y = np.array(all_labels, dtype=np.int32)
-
-    print(f"\n[OK] Final balanced dataset: {len(X)} windows across {len(all_labels_list)} classes.")
-    for lbl in all_labels_list:
-        cid = label_to_id[lbl]
-        print(f"    {lbl}: {(y == cid).sum()} samples")
-
-    np.savez_compressed(cache_file, X=X, y=y, labels=all_labels_list)
-    print(f"[OK] Saved landmark cache to {cache_file}")
-
-    return X, y, all_labels_list
-
-def build_model(input_shape, num_classes):
-    """
-    Constructs a high-precision 1D-CNN temporal action classifier with preserved temporal dynamics.
-    Preserves temporal ordering [t0 .. t15] via Conv1D + MaxPooling + Flatten (eliminates GlobalAveragePooling).
-    """
-    model = keras.Sequential([
-        layers.Input(shape=input_shape, name="pose_sequence_input"),
-
-        layers.Conv1D(64, kernel_size=3, padding="same", activation="relu"),
-        layers.BatchNormalization(),
-        layers.MaxPooling1D(pool_size=2),
-
-        layers.Conv1D(128, kernel_size=3, padding="same", activation="relu"),
-        layers.BatchNormalization(),
-        layers.MaxPooling1D(pool_size=2),
-
-        layers.Conv1D(128, kernel_size=3, padding="same", activation="relu"),
-        layers.BatchNormalization(),
-
-        layers.Flatten(),
-        layers.Dense(128, activation="relu"),
-        layers.Dropout(0.3),
-        layers.Dense(64, activation="relu"),
-        layers.Dropout(0.2),
-        layers.Dense(num_classes, activation="softmax", name="action_probabilities")
-    ])
-
+    inp = layers.Input(shape=(WINDOW_SIZE, FEATURE_DIM), name="pose_sequence_input")
+    if arch == "lstm":
+        x = layers.GaussianNoise(0.03)(inp)
+        x = layers.LSTM(64, return_sequences=True, unroll=True)(x)
+        x = layers.LSTM(48, unroll=True)(x)
+    else:
+        x = layers.GaussianNoise(0.03)(inp)
+        x = layers.Conv1D(48, 3, padding="causal", activation="relu",
+                          kernel_regularizer=regularizers.l2(1e-3))(x)
+        x = layers.SpatialDropout1D(0.2)(x)
+        for d in (2, 4):  # receptive field covers the 16-frame window without BatchNorm overfitting
+            y = layers.Conv1D(48, 3, padding="causal", dilation_rate=d, activation="relu",
+                              kernel_regularizer=regularizers.l2(1e-3))(x)
+            y = layers.SpatialDropout1D(0.2)(y)
+            x = layers.Add()([x, y])
+        last = layers.Lambda(lambda t: t[:, -1, :], name="last_step")(x)
+        avg_p = layers.GlobalAveragePooling1D()(x)
+        max_p = layers.GlobalMaxPooling1D()(x)
+        x = layers.Concatenate()([last, avg_p, max_p])
+    x = layers.Dense(48, activation="relu", kernel_regularizer=regularizers.l2(1e-3))(x)
+    x = layers.Dropout(0.4)(x)
+    out = layers.Dense(num_classes, activation="softmax", name="action_probabilities")(x)
+    model = tf.keras.Model(inp, out)
     model.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=0.001),
-        loss="sparse_categorical_crossentropy",
-        metrics=["accuracy"]
+        optimizer=tf.keras.optimizers.Adam(8e-4),
+        loss=tf.keras.losses.CategoricalCrossentropy(label_smoothing=0.05),
+        metrics=["accuracy"],
     )
     return model
 
-def train_and_export(sport_name, categories, force_refresh=False):
-    print("\n" + "=" * 65)
-    print(f"Training Model for: {sport_name.upper()}")
-    print("=" * 65)
 
-    X, y, labels = process_dataset(sport_name, categories, force_refresh=force_refresh)
-    num_classes = len(labels)
+def train_once(Xtr, ytr, Xva, yva, arch, epochs, seed):
+    import tensorflow as tf
+    tf.keras.utils.set_random_seed(seed)
+    n = len(BOXING_LABELS)
+    Ytr = tf.keras.utils.to_categorical(ytr, n)
+    counts = np.bincount(ytr, minlength=n).astype(np.float32)
+    class_weight = {i: float(len(ytr) / (n * c)) if c > 0 else 0.0 for i, c in enumerate(counts)}
+    model = build_model(n, arch)
+    if len(Xva):
+        Yva = tf.keras.utils.to_categorical(yva, n)
+        cb = [tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=12, restore_best_weights=True),
+              tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=4, min_lr=1e-5)]
+        hist = model.fit(Xtr, Ytr, validation_data=(Xva, Yva), epochs=epochs, batch_size=64,
+                         class_weight=class_weight, callbacks=cb, verbose=2)
+        best_ep = int(np.argmin(hist.history["val_loss"])) + 1
+    else:
+        lr_cb = tf.keras.callbacks.LearningRateScheduler(
+            lambda ep, lr: float(8e-4 * 0.5 * (1.0 + np.cos(np.pi * ep / max(epochs, 1))))
+        )
+        model.fit(Xtr, Ytr, epochs=epochs, batch_size=64, class_weight=class_weight,
+                  callbacks=[lr_cb], verbose=2)
+        best_ep = epochs
+    return model, best_ep
 
-    X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
 
-    print(f"Dataset split: Train={len(X_train)} samples, Validation={len(X_val)} samples.")
-    print(f"Classes: {labels}")
+def evaluate(model, Xva, yva):
+    from sklearn.metrics import classification_report, confusion_matrix
+    if len(Xva) == 0:
+        return {}
+    pred = np.argmax(model.predict(Xva, verbose=0), axis=-1)
+    present = sorted(set(yva.tolist()) | set(pred.tolist()))
+    names = [BOXING_LABELS[i] for i in present]
+    print(classification_report(yva, pred, labels=present, target_names=names, zero_division=0))
+    cm = confusion_matrix(yva, pred, labels=list(range(len(BOXING_LABELS))))
+    return dict(accuracy=float((pred == yva).mean()),
+                report=classification_report(yva, pred, labels=present, target_names=names, zero_division=0, output_dict=True),
+                confusion_matrix=cm.tolist())
 
-    model = build_model((WINDOW_SIZE, FEATURE_DIM), num_classes)
-    model.summary()
 
-    callbacks = [
-        keras.callbacks.EarlyStopping(monitor="val_loss", patience=12, restore_best_weights=True),
-        keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=5, min_lr=1e-5)
-    ]
-
-    history = model.fit(
-        X_train, y_train,
-        validation_data=(X_val, y_val),
-        epochs=50,
-        batch_size=16,
-        callbacks=callbacks,
-        verbose=1
-    )
-
-    val_loss, val_acc = model.evaluate(X_val, y_val, verbose=0)
-    print(f"\n[RESULT] Validation Accuracy: {val_acc * 100:.2f}% (Loss: {val_loss:.4f})")
-
-    y_pred = np.argmax(model.predict(X_val), axis=-1)
-    print("\nClassification Report:")
-    print(classification_report(y_val, y_pred, labels=list(range(len(labels))), target_names=labels, zero_division=0))
-
-    os.makedirs(MODELS_DIR, exist_ok=True)
-    base_name = f"{sport_name.lower()}_classifier"
-
-    # 1. Export Standard TFLite
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    tflite_model = converter.convert()
-    tflite_path = os.path.join(MODELS_DIR, f"{base_name}.tflite")
-    with open(tflite_path, "wb") as f:
-        f.write(tflite_model)
-    print(f"[OK] Exported TFLite Model: {tflite_path} ({len(tflite_model) / 1024:.1f} KB)")
-
-    # 2. Export Quantized TFLite (Ultra-fast mobile inference)
-    converter_q = tf.lite.TFLiteConverter.from_keras_model(model)
-    converter_q.optimizations = [tf.lite.Optimize.DEFAULT]
-    tflite_q_model = converter_q.convert()
-    tflite_q_path = os.path.join(MODELS_DIR, f"{base_name}_quantized.tflite")
-    with open(tflite_q_path, "wb") as f:
-        f.write(tflite_q_model)
-    print(f"[OK] Exported Quantized TFLite: {tflite_q_path} ({len(tflite_q_model) / 1024:.1f} KB)")
-
-    # 3. Export Labels
-    labels_path = os.path.join(MODELS_DIR, f"{base_name}_labels.txt")
-    with open(labels_path, "w") as f:
-        for lbl in labels:
-            f.write(f"{lbl}\n")
-    print(f"[OK] Exported Labels: {labels_path}")
-
-    # 4. Export Metadata
-    meta = {
-        "sport": sport_name,
-        "window_size": WINDOW_SIZE,
-        "feature_dim": FEATURE_DIM,
-        "landmark_indices": LANDMARK_INDICES,
-        "labels": labels,
-        "validation_accuracy": float(val_acc),
-        "validation_loss": float(val_loss)
-    }
-    meta_path = os.path.join(MODELS_DIR, f"{base_name}_metadata.json")
-    with open(meta_path, "w") as f:
+def export(model, out_dir, metrics, extra_meta):
+    import tensorflow as tf
+    os.makedirs(out_dir, exist_ok=True)
+    base = os.path.join(out_dir, "boxing_classifier")
+    conv = tf.lite.TFLiteConverter.from_keras_model(model)
+    conv.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS]   # no Flex ops on Android
+    open(base + ".tflite", "wb").write(conv.convert())
+    conv = tf.lite.TFLiteConverter.from_keras_model(model)
+    conv.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS]
+    conv.optimizations = [tf.lite.Optimize.DEFAULT]
+    open(base + "_quantized.tflite", "wb").write(conv.convert())
+    with open(base + "_labels.txt", "w") as f:
+        f.write("\n".join(BOXING_LABELS) + "\n")
+    meta = dict(sport="Boxing", window_size=WINDOW_SIZE, feature_dim=FEATURE_DIM, landmark_indices=LANDMARK_INDICES,
+                labels=BOXING_LABELS, feature_version=2, velocity_reference_fps=REFERENCE_FPS,
+                validation_accuracy=metrics.get("accuracy"), validation_split="held-out videos (one per class)",
+                **extra_meta)
+    with open(base + "_metadata.json", "w") as f:
         json.dump(meta, f, indent=2)
-    print(f"[OK] Exported Metadata: {meta_path}")
 
-    # 5. Copy to Android Assets if exists
-    if os.path.exists(os.path.dirname(APP_ASSETS_DIR)):
-        os.makedirs(APP_ASSETS_DIR, exist_ok=True)
-        for fname in [f"{base_name}.tflite", f"{base_name}_quantized.tflite", f"{base_name}_labels.txt", f"{base_name}_metadata.json"]:
-            src = os.path.join(MODELS_DIR, fname)
-            dst = os.path.join(APP_ASSETS_DIR, fname)
-            shutil.copy2(src, dst)
-        print(f"[OK] Copied models directly to Android assets: {APP_ASSETS_DIR}")
+    # sanity: the exported model runs with the interpreter and matches Keras
+    interp = tf.lite.Interpreter(model_path=base + ".tflite")
+    interp.allocate_tensors()
+    x = np.random.default_rng(0).normal(size=(1, WINDOW_SIZE, FEATURE_DIM)).astype(np.float32)
+    interp.set_tensor(interp.get_input_details()[0]["index"], x)
+    interp.invoke()
+    diff = np.abs(interp.get_tensor(interp.get_output_details()[0]["index"]) - model.predict(x, verbose=0)).max()
+    print(f"[OK] Exported to {out_dir} (TFLite vs Keras max |Δ| = {diff:.2e})")
+    return [base + s for s in (".tflite", "_quantized.tflite", "_labels.txt", "_metadata.json")]
 
-    return val_acc
 
 def main():
-    parser = argparse.ArgumentParser(description="DojoPulse AI Movement Training")
-    parser.add_argument("--sport", choices=["boxing", "swimming", "all"], default="all",
-                        help="Sport movement to train (default: all)")
-    parser.add_argument("--force", "--refresh-cache", action="store_true", dest="force",
-                        help="Force re-extraction and processing of dataset videos")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description="Train DojoPulse boxing classifier on extracted BlazePose skeletons")
+    ap.add_argument("--skeletons", default="skeletons", help="folder produced by extract_skeletons.py (default: skeletons)")
+    ap.add_argument("--out", default="models", help="output directory for exported TFLite models (default: models)")
+    ap.add_argument("--arch", choices=["tcn", "lstm"], default="tcn")
+    ap.add_argument("--aug", type=int, default=6, help="augmented copies per training clip (plus mirror)")
+    ap.add_argument("--epochs", type=int, default=60)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--cv", action="store_true", help="leave-one-video-out per class cross-validation report")
+    ap.add_argument("--final-all", action="store_true", help="train final exported model on all visible tracks using CV-calibrated epochs")
+    ap.add_argument("--install-to", default=None, help="copy artefacts into this Android assets folder")
+    args = ap.parse_args()
 
-    boxing_cats = [
-        "Left Hook",
-        "Left Jab",
-        "Left Uppercut",
-        "Right Hook",
-        "Right UpperCut",
-        "Strike"
-    ]
+    configure_gpu()
+    rng = np.random.default_rng(args.seed)
+    tracks = load_tracks(args.skeletons)
+    if not tracks:
+        sys.exit(f"No skeleton files under {args.skeletons}. Run extract_skeletons.py first.")
+    print(f"[*] {len(tracks)} videos: " + ", ".join(f"{l}={sum(t['label'] == l for t in tracks)}" for l in BOXING_LABELS))
 
-    swimming_cats = [
-        "Gaya Batang",
-        "Gaya Crawl",
-        "Gaya Katak",
-        "Gaya Kupu-Kupu"
-    ]
+    cv_accs, cv_epochs = [], []
+    if args.cv:
+        n_folds = max(sum(t["label"] == l for t in tracks) for l in BOXING_LABELS if l != IDLE_LABEL)
+        for fold in range(n_folds):
+            val = pick_val_videos(tracks, rng, fold)
+            Xtr, ytr, Xva, yva = build_split(tracks, val, rng, args.aug)
+            print(f"\n=== fold {fold}: train {len(Xtr)} / val {len(Xva)} windows ===")
+            m, best_ep = train_once(Xtr, ytr, Xva, yva, args.arch, args.epochs, args.seed + fold)
+            cv_accs.append(evaluate(m, Xva, yva).get("accuracy", float("nan")))
+            cv_epochs.append(best_ep)
+        print(f"\n[CV] held-out-video accuracy per fold: {np.round(cv_accs, 3).tolist()}  mean={np.nanmean(cv_accs):.3f}  best_epochs={cv_epochs}")
 
-    if args.sport in ["boxing", "all"]:
-        train_and_export("Boxing", boxing_cats, force_refresh=args.force)
+    if args.final_all:
+        val = set()
+        final_epochs = int(np.clip(np.median(cv_epochs) if cv_epochs else 16, 8, 22))
+        Xtr, ytr, Xva, yva = build_split(tracks, val, rng, args.aug)
+        print(f"[*] Final full-dataset training on all {len(tracks)} videos ({len(Xtr)} windows, {final_epochs} epochs)")
+        print("    train per class: " + ", ".join(f"{l}={int((ytr == i).sum())}" for i, l in enumerate(BOXING_LABELS)))
+        model, _ = train_once(Xtr, ytr, Xva, yva, args.arch, final_epochs, args.seed)
+        metrics = {"accuracy": float(np.nanmean(cv_accs)) if cv_accs else None}
+        extra = dict(
+            arch=args.arch,
+            feature_space="isotropic_width_normalized",
+            yaw_aug_deg=45,
+            final_train_videos=len(tracks),
+            final_epochs=final_epochs,
+            cv_fold_accuracies=cv_accs,
+            cv_mean_accuracy=float(np.nanmean(cv_accs)) if cv_accs else None,
+        )
+    else:
+        val = pick_val_videos(tracks, rng, fold=0)
+        Xtr, ytr, Xva, yva = build_split(tracks, val, rng, args.aug)
+        print(f"[*] Train windows {len(Xtr)}, validation windows {len(Xva)} (held-out videos: {sorted(val)})")
+        print("    train per class: " + ", ".join(f"{l}={int((ytr == i).sum())}" for i, l in enumerate(BOXING_LABELS)))
+        model, _ = train_once(Xtr, ytr, Xva, yva, args.arch, args.epochs, args.seed)
+        metrics = evaluate(model, Xva, yva)
+        extra = dict(arch=args.arch, held_out_videos=sorted(val), confusion_matrix=metrics.get("confusion_matrix"),
+                     cv_fold_accuracies=cv_accs or None)
+    files = export(model, args.out, metrics, extra)
+    if args.install_to:
+        os.makedirs(args.install_to, exist_ok=True)
+        for f in files:
+            shutil.copy2(f, os.path.join(args.install_to, os.path.basename(f)))
+        print(f"[OK] Installed into {args.install_to}")
 
-    if args.sport in ["swimming", "all"]:
-        train_and_export("Renang", swimming_cats, force_refresh=args.force)
-
-    print("\n" + "=" * 65)
-    print("All Models Successfully Trained and Ready for Deployment!")
-    print(f"Saved artifacts in: {MODELS_DIR}")
-    if os.path.exists(APP_ASSETS_DIR):
-        print(f"Android assets updated at: {APP_ASSETS_DIR}")
-    print("=" * 65)
 
 if __name__ == "__main__":
     main()
