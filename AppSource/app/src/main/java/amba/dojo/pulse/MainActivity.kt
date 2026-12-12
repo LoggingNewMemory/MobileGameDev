@@ -52,6 +52,8 @@ import amba.dojo.pulse.market.MarketScreen
 import amba.dojo.pulse.market.CartScreen
 import amba.dojo.pulse.market.CheckoutScreen
 import amba.dojo.pulse.market.QrisPaymentScreen
+import amba.dojo.pulse.training.DrillCatalog
+import amba.dojo.pulse.training.DrillSetupScreen
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 
@@ -232,7 +234,18 @@ class MainActivity : FragmentActivity() {
                                     onOpenWorkout = { id -> navController.navigate("workout/$id") },
                                     onOpenArenas = { navController.navigate("arenas") },
                                     onOpenProgram = { navController.navigate("daily_program") },
-                                    onStartRoutine = { routineIndex -> navController.navigate("training/$routineIndex") }
+                                    onOpenDrillSetup = { categoryId -> navController.navigate("drill_setup/$categoryId") }
+                                )
+                            }
+                            composable("drill_setup/{categoryId}") { entry ->
+                                val categoryId = entry.arguments?.getString("categoryId") ?: "jab"
+                                DrillSetupScreen(
+                                    categoryId = categoryId,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onStartDrill = { routine ->
+                                        DrillCatalog.activeCustomRoutine = routine
+                                        navController.navigate("training/custom")
+                                    }
                                 )
                             }
                             composable("daily_program") {
@@ -315,6 +328,24 @@ class MainActivity : FragmentActivity() {
                                     }
                                 )
                                 // Record start time when training composable enters
+                                LaunchedEffect(Unit) { trainingStartMs = System.currentTimeMillis() }
+                            }
+                            composable("training/custom") {
+                                val customRoutine = remember { DrillCatalog.activeCustomRoutine }
+                                amba.dojo.pulse.vision.TrainingScreen(
+                                    customRoutine = customRoutine,
+                                    onFinishTraining = { telemetry ->
+                                        val durationSecs = ((System.currentTimeMillis() - trainingStartMs) / 1000).toInt()
+                                        TrainingRepository.save(telemetry, durationSecs)
+                                        navController.popBackStack()
+                                    },
+                                    onNavigateBack = {
+                                        navController.popBackStack()
+                                    },
+                                    onOpenTutorial = {
+                                        navController.navigate("tutorial")
+                                    }
+                                )
                                 LaunchedEffect(Unit) { trainingStartMs = System.currentTimeMillis() }
                             }
                             composable(

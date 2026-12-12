@@ -41,6 +41,7 @@ import java.util.concurrent.Executors
 @Composable
 fun TrainingScreen(
     initialRoutineIndex: Int? = null,
+    customRoutine: TrainingExerciseRoutine? = null,
     onFinishTraining: (TrainingTelemetry) -> Unit,
     onNavigateBack: () -> Unit,
     onOpenTutorial: () -> Unit = {}
@@ -82,12 +83,16 @@ fun TrainingScreen(
     // Guided Dummy Training Routine State
     // Open on the requested routine or the fighter's current program day, with reps scaled to their level & week
     val program by TrainingRepository.programProgress.collectAsState()
-    val routines = remember(program.level, program.week) {
-        PresetExercises.routinesFor(program.level, program.week)
+    val routines = remember(program.level, program.week, customRoutine) {
+        val base = PresetExercises.routinesFor(program.level, program.week)
+        if (customRoutine != null) listOf(customRoutine) + base else base
     }
     val currentRoutines by rememberUpdatedState(routines)
     var selectedRoutineIndex by remember {
-        mutableIntStateOf((initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex))
+        mutableIntStateOf(
+            if (customRoutine != null) 0
+            else (initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex)
+        )
     }
     val currentRoutine = routines[selectedRoutineIndex]
     var currentStepIndex by remember { mutableIntStateOf(0) }
