@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import amba.dojo.pulse.profile.TargetPunchesDialog
 import amba.dojo.pulse.ui.theme.AppTheme
 import amba.dojo.pulse.ui.theme.Dojo
 import amba.dojo.pulse.ui.theme.DojoBottomBar
@@ -140,9 +141,11 @@ fun ProfileScreen(
     var showCrop      by remember { mutableStateOf(false) }
     val points        by TrainingRepository.points.collectAsState()
     val vouchers      by TrainingRepository.vouchers.collectAsState()
+    val dailyGoalPunches by TrainingRepository.dailyGoalPunches.collectAsState()
     var tabAktif      by remember { mutableStateOf(true) }
     var showEdit      by remember { mutableStateOf(false) }
     var showSecurity  by remember { mutableStateOf(false) }
+    var showTargetPunches by remember { mutableStateOf(false) }
     var biometricEnabled by remember { mutableStateOf(BiometricAuthHelper.isBiometricEnabled(context)) }
     var toast         by remember { mutableStateOf<String?>(null) }
     var catalogScrollY by remember { mutableIntStateOf(0) }
@@ -236,12 +239,14 @@ fun ProfileScreen(
 
                     PfSettingsSection(
                         biometricEnabled = biometricEnabled,
+                        dailyGoalPunches = dailyGoalPunches,
                         selectedTheme = ThemeManager.currentTheme,
                         onSelectTheme = { theme ->
                             if (theme != ThemeManager.currentTheme) {
                                 ThemeManager.setTheme(context, theme)
                             }
                         },
+                        onOpenTargetPunches = { showTargetPunches = true },
                         onOpenSecurity = { showSecurity = true }
                     )
 
@@ -295,6 +300,18 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showTargetPunches) {
+        TargetPunchesDialog(
+            currentGoal = dailyGoalPunches,
+            onDismiss = { showTargetPunches = false },
+            onSave = { newGoal ->
+                TrainingRepository.setDailyGoalPunches(newGoal)
+                showTargetPunches = false
+                toast = "Daily target updated to ${"%,d".format(newGoal)} punches"
+            }
+        )
     }
 
     if (showSecurity) {
@@ -1115,8 +1132,10 @@ private fun PfVoucherUsed() {
 @Composable
 private fun PfSettingsSection(
     biometricEnabled: Boolean,
+    dailyGoalPunches: Int,
     selectedTheme: AppTheme,
     onSelectTheme: (AppTheme) -> Unit,
+    onOpenTargetPunches: () -> Unit,
     onOpenSecurity: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1128,6 +1147,15 @@ private fun PfSettingsSection(
             letterSpacing = 0.6.sp,
             maxLines = 1,
             softWrap = false
+        )
+        PfSettingsRow(
+            icon = Icons.Default.TrackChanges,
+            iconBg = Dojo.IconBg,
+            iconBorder = Dojo.IconBorder,
+            iconTint = AccentRed,
+            title = "Daily Target Punches",
+            subtitle = "${"%,d".format(dailyGoalPunches)} punches / day",
+            onClick = onOpenTargetPunches
         )
         PfSettingsRow(
             icon = Icons.Default.Lock,

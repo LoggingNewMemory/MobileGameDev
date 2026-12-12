@@ -82,6 +82,8 @@ object TrainingRepository {
     private const val PREFS_NAME   = "dojo_training_prefs"
     private const val MAX_SESSIONS = 60
     private const val GUEST_ID     = "guest"
+    const val MIN_DAILY_GOAL_PUNCHES = 50
+    const val MAX_DAILY_GOAL_PUNCHES = 50_000
 
     private lateinit var prefs: SharedPreferences
     private var initialized = false
@@ -140,7 +142,7 @@ object TrainingRepository {
             _sessions.value = emptyList()
             _points.value = 0
             _vouchers.value = emptyList()
-            _dailyGoalPunches.value = 10_000
+            _dailyGoalPunches.value = prefs.getInt(keyGoal(GUEST_ID), 10_000)
             return
         }
 
@@ -325,6 +327,25 @@ object TrainingRepository {
         persistProgramLocal(currentUid ?: GUEST_ID, updated)
         val uid = currentUid ?: return
         updateCloudProgram(uid, updated)
+    }
+
+    /** Update the fighter's daily target punches, persisted locally and synced to Firestore. */
+    fun setDailyGoalPunches(goal: Int) {
+        val safeGoal = goal.coerceIn(MIN_DAILY_GOAL_PUNCHES, MAX_DAILY_GOAL_PUNCHES)
+        _dailyGoalPunches.value = safeGoal
+        val keyOwner = currentUid ?: GUEST_ID
+        if (initialized) {
+            prefs.edit { putInt(keyGoal(keyOwner), safeGoal) }
+        }
+        val uid = currentUid ?: return
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "dailyGoalPunches" to safeGoal,
+            "updatedAtMs" to System.currentTimeMillis()
+        )
+        firestore.collection("users").document(uid)
+            .set(payload, SetOptions.merge())
+            .addOnFailureListener { e -> Log.w(TAG, "Failed to update dailyGoalPunches: ${e.message}") }
     }
 
     // ── Redeem Dojo Points for a voucher ─────────────────────────────────────
