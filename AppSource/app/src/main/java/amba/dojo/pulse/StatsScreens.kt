@@ -36,7 +36,7 @@ import amba.dojo.pulse.ui.theme.*
 import com.google.firebase.auth.FirebaseAuth
 
 @Composable
-private fun TabScaffold(
+internal fun TabScaffold(
     route: String,
     onNavigate: (String) -> Unit,
     title: String,
@@ -72,84 +72,6 @@ private fun TabScaffold(
             }
             content()
             Spacer(Modifier.height(4.dp))
-        }
-    }
-}
-
-/** "Progres" / Progress tab. */
-@Composable
-fun ProgresScreen(onNavigate: (String) -> Unit = {}) {
-    // ── Collect live data from repository ──
-    val sessions by TrainingRepository.sessions.collectAsState()
-    val goalPunches by TrainingRepository.dailyGoalPunches.collectAsState()
-    val stats = remember(sessions) { TrainingRepository.weeklyStats() }
-    val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
-
-    // Exercise tracking: derive from weekly session durations
-    val exerciseMinutes = if (stats.totalDurationSeconds > 0) (stats.totalDurationSeconds / 60).coerceAtLeast(1) else 0
-    val exerciseSessions = stats.workoutsThisWeek
-
-    // Build line chart values from weekly session durations (normalised)
-    val chartValues: List<Float> = if (sessions.size >= 2) {
-        val last8 = sessions.takeLast(8)
-        val maxVal = last8.maxOf { it.durationSeconds }.coerceAtLeast(1)
-        last8.map { 1f - (it.durationSeconds.toFloat() / maxVal).coerceIn(0.1f, 1f) }
-    } else if (sessions.size == 1) {
-        listOf(0.85f, 0.5f)
-    } else {
-        List(8) { 1f }
-    }
-
-    val strikesLabel   = "%,d".format(stats.totalStrikes)
-    val energyTotal    = stats.totalStrikes * 3  // ~3 Cal / punch
-    val targetPunches  = todayPunches
-    val targetProgress = (targetPunches.toFloat() / goalPunches.coerceAtLeast(1)).coerceIn(0f, 1f)
-
-    // Bar chart: weekly daily totals
-    val barLabels = listOf("M", "T", "W", "T", "F", "S", "S")
-    val barValues = stats.weeklyBarValues
-    val barHighlight = stats.weeklyBarHighlights
-
-    TabScaffold("progres", onNavigate, "Progress") {
-        // Exercise Tracking card
-        DojoCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MonoLabel("EXERCISE TRACKING", size = 9)
-                MonoLabel(
-                    "↑ $exerciseSessions sessions",
-                    size = 9, color = Dojo.Red, bold = true
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("$exerciseMinutes", color = Dojo.Text, fontFamily = Dojo.Mono, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(4.dp))
-                MonoLabel("min", size = 11, modifier = Modifier.padding(bottom = 4.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            LineChart(values = chartValues, modifier = Modifier.fillMaxWidth().height(72.dp))
-        }
-
-        // Strikes stat tile
-        StatTile("STRIKES", strikesLabel, Modifier.fillMaxWidth(), valueColor = Dojo.Red)
-
-        // Energy burned card
-        DojoCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MonoLabel("ENERGY BURNED", size = 9)
-                Text("%,d Cal".format(energyTotal), color = Dojo.Red, fontFamily = Dojo.Mono, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(10.dp))
-            BarChart(values = barValues, labels = barLabels, highlight = barHighlight)
-        }
-
-        // Today's target card
-        DojoCard {
-            MonoLabel("TODAY'S TARGET:", size = 9)
-            Spacer(Modifier.height(4.dp))
-            Text("%,d / %,d".format(targetPunches, goalPunches), color = Dojo.Red, fontFamily = Dojo.Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            DojoProgressBar(targetProgress)
         }
     }
 }
@@ -725,7 +647,7 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
 }
 
 @Composable
-private fun LineChart(values: List<Float>, modifier: Modifier = Modifier, smooth: Boolean = true) {
+internal fun LineChart(values: List<Float>, modifier: Modifier = Modifier, smooth: Boolean = true) {
     Canvas(modifier = modifier) {
         if (values.size < 2) return@Canvas
         val stepX = size.width / (values.size - 1)
@@ -756,7 +678,7 @@ private fun LineChart(values: List<Float>, modifier: Modifier = Modifier, smooth
 }
 
 @Composable
-private fun BarChart(values: List<Float>, labels: List<String>, highlight: Set<Int>) {
+internal fun BarChart(values: List<Float>, labels: List<String>, highlight: Set<Int>) {
     Row(
         modifier = Modifier.fillMaxWidth().height(96.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

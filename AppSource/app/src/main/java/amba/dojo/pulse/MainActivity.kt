@@ -256,7 +256,9 @@ class MainActivity : FragmentActivity() {
                             }
                             composable("progres") {
                                 ProgresScreen(
-                                    onNavigate = navigateTab
+                                    onNavigate = navigateTab,
+                                    onOpenProgram = { navController.navigate("daily_program") },
+                                    onStartTraining = { navController.navigate("training") }
                                 )
                             }
                             composable("market") {
