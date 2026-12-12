@@ -19,7 +19,9 @@ data class TrainingExerciseRoutine(
     val code: String,
     val subtitle: String,
     val description: String,
-    val steps: List<ExerciseStep>
+    val steps: List<ExerciseStep>,
+    val category: String = "Program",
+    val tag: String = "DRILL"
 ) {
     val targetReps: Int get() = steps.sumOf { it.targetCount }
 }
@@ -38,6 +40,8 @@ object PresetExercises {
         code = "SYS.DRL-01",
         subtitle = "TARGET: UPPERCUTS & JAB COMBO",
         description = "Sequential guided routine: focus on uppercut elevation and rapid jab snap.",
+        category = "Combo",
+        tag = "COMBO",
         steps = listOf(
             ExerciseStep(
                 id = "step_1_uppercut",
@@ -87,6 +91,8 @@ object PresetExercises {
         code = "SYS.DRL-02",
         subtitle = "TARGET: ROTATIONAL MOMENTUM",
         description = "Develop rotational kinetic power transfer via horizontal hooks and rapid uppercuts.",
+        category = "Combo",
+        tag = "COMBO",
         steps = listOf(
             ExerciseStep(
                 id = "step_1_left_hook",
@@ -224,7 +230,335 @@ object PresetExercises {
         }
     }
 
+    /**
+     * Standalone technique drills built around every punch class in the Boxing dataset
+     * (Left Jab, Strike, Left Hook, Right Hook, Left Uppercut, Right Uppercut).
+     * Rep counts scale with the fighter's selected training [level].
+     */
+    fun focusedDrills(level: Int = 1): List<TrainingExerciseRoutine> {
+        val safeLevel = level.coerceIn(1, ProgramProgress.MAX_LEVEL)
+        fun r(base: Int) = repsAt(safeLevel, base)
+
+        return listOf(
+            TrainingExerciseRoutine(
+                id = "drill_jab",
+                name = "Jab Training",
+                code = "SYS.JAB-01",
+                subtitle = "TARGET: LEAD HAND SPEED & SNAP",
+                description = "Sharpen lead-hand jab extension and rapid guard recovery.",
+                category = "Straight",
+                tag = "JAB",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "jab_warmup",
+                        title = "Do ${r(12)} Crisp Jabs",
+                        targetCount = r(12),
+                        targetPunchName = "Crisp Jabs",
+                        instruction = "Snap lead left hand straight out and whip back to cheek.",
+                        badgeColor = Color(0xFF64B5F6),
+                        matches = { it == PunchType.JAB }
+                    ),
+                    ExerciseStep(
+                        id = "jab_rapid",
+                        title = "Do ${r(16)} Rapid Jabs",
+                        targetCount = r(16),
+                        targetPunchName = "Rapid Jabs",
+                        instruction = "Keep rear guard glued to chin and fire rapid straight jabs.",
+                        badgeColor = Color(0xFF22D3EE),
+                        matches = { it == PunchType.JAB }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_uppercut",
+                name = "Uppercut Training",
+                code = "SYS.UPC-01",
+                subtitle = "TARGET: VERTICAL CHIN ELEVATION",
+                description = "Train left, right, and alternating uppercuts driven from the hips.",
+                category = "Uppercut",
+                tag = "UPPERCUT",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "uppercut_left",
+                        title = "Do ${r(12)} Left Uppercuts",
+                        targetCount = r(12),
+                        targetPunchName = "Left Uppercuts",
+                        instruction = "Dip lead shoulder slightly and drive left fist upward toward chin.",
+                        badgeColor = Color(0xFFFFB3BA),
+                        matches = { it == PunchType.LEFT_UPPERCUT }
+                    ),
+                    ExerciseStep(
+                        id = "uppercut_right",
+                        title = "Do ${r(12)} Right Uppercuts",
+                        targetCount = r(12),
+                        targetPunchName = "Right Uppercuts",
+                        instruction = "Drive off rear foot and thrust right fist vertically upward.",
+                        badgeColor = Color(0xFF4FC3F7),
+                        matches = { it == PunchType.RIGHT_UPPERCUT }
+                    ),
+                    ExerciseStep(
+                        id = "uppercut_alt",
+                        title = "Do ${r(16)} Alternating Uppercuts",
+                        targetCount = r(16),
+                        targetPunchName = "Uppercuts",
+                        instruction = "Flow left and right uppercuts while keeping elbows bent ~90°.",
+                        badgeColor = Color(0xFF22D3EE),
+                        matches = { it == PunchType.LEFT_UPPERCUT || it == PunchType.RIGHT_UPPERCUT }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_strike",
+                name = "Cross Strike Training",
+                code = "SYS.STR-01",
+                subtitle = "TARGET: REAR HAND STRAIGHT POWER",
+                description = "Full hip rotation straight crosses with fast chin recovery.",
+                category = "Straight",
+                tag = "STRIKE",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "strike_power",
+                        title = "Do ${r(12)} Power Strikes",
+                        targetCount = r(12),
+                        targetPunchName = "Power Strikes",
+                        instruction = "Pivot rear foot and drive right cross straight through target.",
+                        badgeColor = Color(0xFFFFB74D),
+                        matches = { it == PunchType.STRIKE }
+                    ),
+                    ExerciseStep(
+                        id = "strike_rapid",
+                        title = "Do ${r(14)} Rapid Strikes",
+                        targetCount = r(14),
+                        targetPunchName = "Rapid Strikes",
+                        instruction = "Keep lead hand high in guard and snap rear strikes cleanly.",
+                        badgeColor = Color(0xFFFF8A65),
+                        matches = { it == PunchType.STRIKE }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_hook",
+                name = "Hook Training",
+                code = "SYS.HOK-01",
+                subtitle = "TARGET: HORIZONTAL TORQUE",
+                description = "Build rotational knockout power with left and right hooks.",
+                category = "Hook",
+                tag = "HOOK",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "hook_left",
+                        title = "Do ${r(12)} Left Hooks",
+                        targetCount = r(12),
+                        targetPunchName = "Left Hooks",
+                        instruction = "Lock elbow at 90° and whip left hook horizontally at chin level.",
+                        badgeColor = Color(0xFFBA68C8),
+                        matches = { it == PunchType.LEFT_HOOK }
+                    ),
+                    ExerciseStep(
+                        id = "hook_right",
+                        title = "Do ${r(12)} Right Hooks",
+                        targetCount = r(12),
+                        targetPunchName = "Right Hooks",
+                        instruction = "Pivot rear hip and swing right hook cleanly across target.",
+                        badgeColor = Color(0xFF81C784),
+                        matches = { it == PunchType.RIGHT_HOOK }
+                    ),
+                    ExerciseStep(
+                        id = "hook_alt",
+                        title = "Do ${r(16)} Alternating Hooks",
+                        targetCount = r(16),
+                        targetPunchName = "Hooks",
+                        instruction = "Alternate left and right hooks without dropping your guard.",
+                        badgeColor = Color(0xFF22D3EE),
+                        matches = { it == PunchType.LEFT_HOOK || it == PunchType.RIGHT_HOOK }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_left_uppercut",
+                name = "Left Uppercut Focus",
+                code = "SYS.UPC-L",
+                subtitle = "TARGET: LEAD UPPERCUT PRECISION",
+                description = "Isolate lead-hand uppercut mechanics and tight shoulder dip.",
+                category = "Uppercut",
+                tag = "UPPER L",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "l_upper_form",
+                        title = "Do ${r(12)} Left Uppercuts",
+                        targetCount = r(12),
+                        targetPunchName = "Left Uppercuts",
+                        instruction = "Bend knees slightly and explode upward with your lead hand.",
+                        badgeColor = Color(0xFFFFB3BA),
+                        matches = { it == PunchType.LEFT_UPPERCUT }
+                    ),
+                    ExerciseStep(
+                        id = "l_upper_speed",
+                        title = "Do ${r(15)} Rapid Left Uppercuts",
+                        targetCount = r(15),
+                        targetPunchName = "Rapid Left Uppercuts",
+                        instruction = "Keep hand above waist and snap directly back to guard.",
+                        badgeColor = Color(0xFFFF8A80),
+                        matches = { it == PunchType.LEFT_UPPERCUT }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_right_uppercut",
+                name = "Right Uppercut Focus",
+                code = "SYS.UPC-R",
+                subtitle = "TARGET: REAR UPPERCUT POWER",
+                description = "Isolate rear-hand uppercut hip thrust and vertical snap.",
+                category = "Uppercut",
+                tag = "UPPER R",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "r_upper_form",
+                        title = "Do ${r(12)} Right Uppercuts",
+                        targetCount = r(12),
+                        targetPunchName = "Right Uppercuts",
+                        instruction = "Drive off rear foot and launch right fist vertically to chin height.",
+                        badgeColor = Color(0xFF4FC3F7),
+                        matches = { it == PunchType.RIGHT_UPPERCUT }
+                    ),
+                    ExerciseStep(
+                        id = "r_upper_speed",
+                        title = "Do ${r(15)} Rapid Right Uppercuts",
+                        targetCount = r(15),
+                        targetPunchName = "Rapid Right Uppercuts",
+                        instruction = "Use hip thrust, keep lead hand glued to cheek.",
+                        badgeColor = Color(0xFF22D3EE),
+                        matches = { it == PunchType.RIGHT_UPPERCUT }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_left_hook",
+                name = "Left Hook Focus",
+                code = "SYS.HOK-L",
+                subtitle = "TARGET: LEAD HOOK ROTATION",
+                description = "Isolate lead-hand hook angle and forearm alignment.",
+                category = "Hook",
+                tag = "HOOK L",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "l_hook_form",
+                        title = "Do ${r(12)} Left Hooks",
+                        targetCount = r(12),
+                        targetPunchName = "Left Hooks",
+                        instruction = "Pivot lead heel and swing left arm across parallel to the ground.",
+                        badgeColor = Color(0xFFBA68C8),
+                        matches = { it == PunchType.LEFT_HOOK }
+                    ),
+                    ExerciseStep(
+                        id = "l_hook_speed",
+                        title = "Do ${r(15)} Rapid Left Hooks",
+                        targetCount = r(15),
+                        targetPunchName = "Rapid Left Hooks",
+                        instruction = "Keep elbow at ~90° and snap straight back to guard.",
+                        badgeColor = Color(0xFFCE93D8),
+                        matches = { it == PunchType.LEFT_HOOK }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_right_hook",
+                name = "Right Hook Focus",
+                code = "SYS.HOK-R",
+                subtitle = "TARGET: REAR HOOK SNAP",
+                description = "Isolate rear-hand hook rotation and fast chin recovery.",
+                category = "Hook",
+                tag = "HOOK R",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "r_hook_form",
+                        title = "Do ${r(12)} Right Hooks",
+                        targetCount = r(12),
+                        targetPunchName = "Right Hooks",
+                        instruction = "Turn off rear foot and whip right hook across at chin height.",
+                        badgeColor = Color(0xFF81C784),
+                        matches = { it == PunchType.RIGHT_HOOK }
+                    ),
+                    ExerciseStep(
+                        id = "r_hook_speed",
+                        title = "Do ${r(15)} Rapid Right Hooks",
+                        targetCount = r(15),
+                        targetPunchName = "Rapid Right Hooks",
+                        instruction = "Compact arc, full hip turn, immediate return to guard.",
+                        badgeColor = Color(0xFF34D399),
+                        matches = { it == PunchType.RIGHT_HOOK }
+                    )
+                )
+            ),
+            TrainingExerciseRoutine(
+                id = "drill_six_punch",
+                name = "6-Punch Full Gauntlet",
+                code = "SYS.ALL-06",
+                subtitle = "TARGET: ALL 6 DATASET PUNCHES",
+                description = "Complete boxing circuit covering Jab, Strike, Hooks, and Uppercuts.",
+                category = "Combo",
+                tag = "ALL 6",
+                steps = listOf(
+                    ExerciseStep(
+                        id = "gauntlet_jab",
+                        title = "Do ${r(10)} Jabs",
+                        targetCount = r(10),
+                        targetPunchName = "Jabs",
+                        instruction = "Snap lead hand straight out and back to guard.",
+                        badgeColor = Color(0xFF64B5F6),
+                        matches = { it == PunchType.JAB }
+                    ),
+                    ExerciseStep(
+                        id = "gauntlet_strike",
+                        title = "Do ${r(10)} Strikes",
+                        targetCount = r(10),
+                        targetPunchName = "Strikes",
+                        instruction = "Rotate hips and drive rear cross straight.",
+                        badgeColor = Color(0xFFFFB74D),
+                        matches = { it == PunchType.STRIKE }
+                    ),
+                    ExerciseStep(
+                        id = "gauntlet_l_hook",
+                        title = "Do ${r(8)} Left Hooks",
+                        targetCount = r(8),
+                        targetPunchName = "Left Hooks",
+                        instruction = "Swing lead arm horizontally at chin level.",
+                        badgeColor = Color(0xFFBA68C8),
+                        matches = { it == PunchType.LEFT_HOOK }
+                    ),
+                    ExerciseStep(
+                        id = "gauntlet_r_hook",
+                        title = "Do ${r(8)} Right Hooks",
+                        targetCount = r(8),
+                        targetPunchName = "Right Hooks",
+                        instruction = "Turn off rear foot and whip right hook across.",
+                        badgeColor = Color(0xFF81C784),
+                        matches = { it == PunchType.RIGHT_HOOK }
+                    ),
+                    ExerciseStep(
+                        id = "gauntlet_l_upper",
+                        title = "Do ${r(8)} Left Uppercuts",
+                        targetCount = r(8),
+                        targetPunchName = "Left Uppercuts",
+                        instruction = "Dip lead shoulder and drive left uppercut upward.",
+                        badgeColor = Color(0xFFFFB3BA),
+                        matches = { it == PunchType.LEFT_UPPERCUT }
+                    ),
+                    ExerciseStep(
+                        id = "gauntlet_r_upper",
+                        title = "Do ${r(8)} Right Uppercuts",
+                        targetCount = r(8),
+                        targetPunchName = "Right Uppercuts",
+                        instruction = "Drive off rear foot and thrust right uppercut upward.",
+                        badgeColor = Color(0xFF4FC3F7),
+                        matches = { it == PunchType.RIGHT_UPPERCUT }
+                    )
+                )
+            )
+        )
+    }
+
     /** Everything the training screen can cycle through: program days first, so index = day - 1. */
     fun routinesFor(level: Int, week: Int = 1): List<TrainingExerciseRoutine> =
-        dailyProgram(level, week) + listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
+        dailyProgram(level, week) + listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT) + focusedDrills(level)
 }

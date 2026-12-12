@@ -4,15 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -22,16 +27,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import amba.dojo.pulse.ui.theme.*
+import amba.dojo.pulse.vision.PresetExercises
+import amba.dojo.pulse.vision.TrainingExerciseRoutine
 
 private data class Discipline(
     val key: String,
@@ -53,14 +65,15 @@ private val Disciplines = listOf(
     )
 )
 
-/** "Latihan" - browsable list of disciplines. */
+/** "Latihan" - browsable list of boxing drills, 7-day program, and tutorials. */
 @Composable
 fun LatihanScreen(
     onNavigate: (String) -> Unit = {},
     onOpenTutorial: () -> Unit = {},
     onOpenWorkout: (String) -> Unit = {},
     onOpenArenas: () -> Unit = {},
-    onOpenProgram: () -> Unit = {}
+    onOpenProgram: () -> Unit = {},
+    onStartRoutine: (Int) -> Unit = {}
 ) {
     val program by TrainingRepository.programProgress.collectAsState()
     val availableDisciplines = remember {
@@ -69,6 +82,52 @@ fun LatihanScreen(
         } else {
             Disciplines
         }
+    }
+
+    // All routines available in TrainingScreen; standalone drills start right after the 7 daily program slots
+    val allRoutines = remember(program.level, program.week) {
+        PresetExercises.routinesFor(program.level, program.week)
+    }
+    val standaloneDrills = remember(allRoutines) {
+        val indexed = allRoutines.mapIndexed { index, routine -> index to routine }.drop(7)
+        // Show focused punch drills first (Jab, Uppercut, Strike, Hook...), then the combo drills
+        val focused = indexed.filter { it.second.id.startsWith("drill_") }
+        val combos = indexed.filterNot { it.second.id.startsWith("drill_") }
+        focused + combos
+    }
+
+    var query by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val categories = listOf("All", "Straight", "Uppercut", "Hook", "Combo")
+    val trimmedQuery = query.trim()
+
+    val filteredDisciplines = availableDisciplines.filter { d ->
+        selectedCategory == "All" && (
+            trimmedQuery.isEmpty() ||
+                d.title.contains(trimmedQuery, ignoreCase = true) ||
+                d.blurb.contains(trimmedQuery, ignoreCase = true) ||
+                "tutorial".contains(trimmedQuery, ignoreCase = true)
+            )
+    }
+
+    val showProgramCard = selectedCategory == "All" && (
+        trimmedQuery.isEmpty() ||
+            "7-Day Boxing Program".contains(trimmedQuery, ignoreCase = true) ||
+            "week".contains(trimmedQuery, ignoreCase = true) ||
+            "daily".contains(trimmedQuery, ignoreCase = true)
+        )
+
+    val filteredDrills = standaloneDrills.filter { (_, routine) ->
+        val matchesCategory = selectedCategory == "All" || routine.category.equals(selectedCategory, ignoreCase = true)
+        val matchesQuery = trimmedQuery.isEmpty() ||
+            routine.name.contains(trimmedQuery, ignoreCase = true) ||
+            routine.subtitle.contains(trimmedQuery, ignoreCase = true) ||
+            routine.description.contains(trimmedQuery, ignoreCase = true) ||
+            routine.tag.contains(trimmedQuery, ignoreCase = true) ||
+            routine.category.contains(trimmedQuery, ignoreCase = true) ||
+            routine.steps.any { it.targetPunchName.contains(trimmedQuery, ignoreCase = true) }
+        matchesCategory && matchesQuery
     }
 
     Scaffold(
@@ -85,17 +144,110 @@ fun LatihanScreen(
         ) {
             Text("Training", color = Dojo.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 
-            availableDisciplines.forEach { d ->
+            // Search bar
+            val searchShape = RoundedCornerShape(10.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(searchShape)
+                    .background(Dojo.Surface)
+                    .border(1.dp, if (isSearchFocused) Dojo.CyanSoft else Dojo.Border, searchShape)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Search, contentDescription = null, tint = Dojo.Muted, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Dojo.Text, fontSize = 12.sp, fontFamily = Dojo.Mono),
+                    cursorBrush = SolidColor(Dojo.Red),
+                    modifier = Modifier
+                        .weight(1f)
+                        .onFocusChanged { isSearchFocused = it.isFocused },
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (query.isEmpty() && !isSearchFocused) {
+                                MonoLabel("Search Jab, Uppercut, Hook...", size = 11)
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+                if (query.isNotEmpty()) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Clear search",
+                        tint = Dojo.Muted,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { query = "" }
+                    )
+                }
+            }
+
+            // Category filter chips
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categories) { c ->
+                    DojoChip(c, selected = c == selectedCategory) { selectedCategory = c }
+                }
+            }
+
+            filteredDisciplines.forEach { d ->
                 DisciplineCard(d) {
                     if (d.key == "boxing") onOpenTutorial() else onOpenWorkout(d.key)
                 }
             }
-            DailyProgramEntryCard(
-                program = program,
-                onClick = onOpenProgram
-            )
 
-            if (!MainActivity.hideFrontendOnlyUi) {
+            if (showProgramCard) {
+                DailyProgramEntryCard(
+                    program = program,
+                    onClick = onOpenProgram
+                )
+            }
+
+            if (filteredDrills.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MonoLabel(
+                        text = if (selectedCategory == "All") "TECHNIQUE & COMBO DRILLS" else "${selectedCategory.uppercase()} DRILLS",
+                        size = 10,
+                        color = Dojo.CyanSoft,
+                        bold = true
+                    )
+                    MonoLabel(
+                        text = "${filteredDrills.size} DRILLS • LVL ${program.level}",
+                        size = 9,
+                        color = Dojo.Muted
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    filteredDrills.forEach { (routineIndex, routine) ->
+                        DrillTrainingCard(
+                            routine = routine,
+                            onClick = { onStartRoutine(routineIndex) }
+                        )
+                    }
+                }
+            }
+
+            if (filteredDisciplines.isEmpty() && !showProgramCard && filteredDrills.isEmpty()) {
+                MonoLabel(
+                    "No drills match \"$trimmedQuery\".",
+                    size = 11,
+                    modifier = Modifier.padding(vertical = 24.dp)
+                )
+            }
+
+            if (!MainActivity.hideFrontendOnlyUi && selectedCategory == "All" && trimmedQuery.isEmpty()) {
                 DojoCard(onClick = onOpenArenas) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(Icons.Default.SportsKabaddi)
@@ -109,6 +261,63 @@ fun LatihanScreen(
                 }
             }
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun DrillTrainingCard(
+    routine: TrainingExerciseRoutine,
+    onClick: () -> Unit
+) {
+    val accentColor = routine.steps.firstOrNull()?.badgeColor ?: Dojo.CyanSoft
+    val stepsSummary = routine.steps.joinToString(" • ") { "${it.targetCount} ${it.targetPunchName}" }
+
+    DojoCard(onClick = onClick, padding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DojoTag(text = routine.tag, color = accentColor)
+                MonoLabel(routine.category.uppercase(), size = 9, color = Dojo.Muted)
+            }
+            MonoLabel("${routine.targetReps} REPS", size = 9, color = Dojo.CyanSoft, bold = true)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    routine.name,
+                    color = Dojo.Text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(3.dp))
+                MonoLabel(stepsSummary, size = 9, color = Dojo.SecondaryText)
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Dojo.Red),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "Start ${routine.name}",
+                    tint = Dojo.OnPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

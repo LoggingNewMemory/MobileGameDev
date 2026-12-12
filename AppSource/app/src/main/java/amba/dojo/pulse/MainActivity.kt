@@ -231,7 +231,8 @@ class MainActivity : FragmentActivity() {
                                     onOpenTutorial = { navController.navigate("tutorial") },
                                     onOpenWorkout = { id -> navController.navigate("workout/$id") },
                                     onOpenArenas = { navController.navigate("arenas") },
-                                    onOpenProgram = { navController.navigate("daily_program") }
+                                    onOpenProgram = { navController.navigate("daily_program") },
+                                    onStartRoutine = { routineIndex -> navController.navigate("training/$routineIndex") }
                                 )
                             }
                             composable("daily_program") {
