@@ -4,20 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBackIosNew
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsKabaddi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,17 +22,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,19 +36,18 @@ import amba.dojo.pulse.ui.theme.*
 private data class Discipline(
     val key: String,
     val title: String,
-    val category: String,
     val blurb: String,
     val colors: List<Color>
 )
 
 private val Disciplines = listOf(
     Discipline(
-        "boxing", "Boxing", "Boxing",
+        "boxing", "Boxing",
         "Combat stance, guard and punch trajectories with AI form validation.",
         listOf(Color(0xFF0A2A3B), Color(0xFF060A12))
     ),
     Discipline(
-        "swim", "Swim", "Swim",
+        "swim", "Swim",
         "Aquatic endurance sets focused on stroke efficiency, breathing and pace.",
         listOf(Color(0xFF0E4A5C), Color(0xFF071318))
     )
@@ -81,15 +70,6 @@ fun LatihanScreen(
             Disciplines
         }
     }
-    var query by remember { mutableStateOf("") }
-    var isSearchFocused by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf("All") }
-    val categories = listOf("All") + availableDisciplines.map { it.category }
-
-    val filtered = availableDisciplines.filter {
-        (category == "All" || it.category == category) &&
-            it.title.contains(query.trim(), ignoreCase = true)
-    }
 
     Scaffold(
         containerColor = Dojo.Bg,
@@ -105,63 +85,15 @@ fun LatihanScreen(
         ) {
             Text("Training", color = Dojo.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 
-            val searchShape = RoundedCornerShape(10.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(searchShape)
-                    .background(Dojo.Surface)
-                    .border(1.dp, Dojo.Border, searchShape)
-                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Dojo.Text, fontSize = 12.sp, fontFamily = Dojo.Mono),
-                    cursorBrush = SolidColor(Dojo.Red),
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { isSearchFocused = it.isFocused },
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (query.isEmpty() && !isSearchFocused) {
-                                MonoLabel("Search Combos...", size = 12)
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-                Icon(Icons.Default.Search, contentDescription = null, tint = Dojo.Muted, modifier = Modifier.size(16.dp))
-            }
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(categories) { c ->
-                    DojoChip(c, selected = c == category) { category = c }
-                }
-            }
-
-            val showProgramCard = (category == "All" || category == "Boxing") &&
-                (query.isBlank() || "7-Day Boxing Program".contains(query.trim(), ignoreCase = true))
-
-            filtered.forEach { d ->
+            availableDisciplines.forEach { d ->
                 DisciplineCard(d) {
                     if (d.key == "boxing") onOpenTutorial() else onOpenWorkout(d.key)
                 }
             }
-            if (showProgramCard) {
-                DailyProgramEntryCard(
-                    program = program,
-                    onClick = onOpenProgram
-                )
-            }
-            if (filtered.isEmpty() && !showProgramCard) {
-                MonoLabel("No drills match your search.", size = 11, modifier = Modifier.padding(vertical = 24.dp))
-            }
+            DailyProgramEntryCard(
+                program = program,
+                onClick = onOpenProgram
+            )
 
             if (!MainActivity.hideFrontendOnlyUi) {
                 DojoCard(onClick = onOpenArenas) {
