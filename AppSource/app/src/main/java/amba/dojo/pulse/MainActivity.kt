@@ -7,6 +7,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,15 +84,15 @@ class MainActivity : FragmentActivity() {
             }
         )
         setContent {
-            val isMaterialUI = ThemeManager.isMaterialUI
+            val isLightBars = ThemeManager.isMaterialUI && !isSystemInDarkTheme()
             SideEffect {
                 enableEdgeToEdge(
-                    statusBarStyle = if (isMaterialUI) {
+                    statusBarStyle = if (isLightBars) {
                         SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.dark(Color.TRANSPARENT)
                     },
-                    navigationBarStyle = if (isMaterialUI) {
+                    navigationBarStyle = if (isLightBars) {
                         SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.dark(Color.TRANSPARENT)

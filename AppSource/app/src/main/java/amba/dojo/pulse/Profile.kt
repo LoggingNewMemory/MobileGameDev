@@ -243,7 +243,6 @@ fun ProfileScreen(
                         onSelectTheme = { theme ->
                             if (theme != ThemeManager.currentTheme) {
                                 ThemeManager.setTheme(context, theme)
-                                toast = "Theme switched to ${theme.displayName}"
                             }
                         },
                         onOpenSecurity = { showSecurity = true }
@@ -1219,114 +1218,82 @@ private fun PfThemeSelectorCard(
     selectedTheme: AppTheme,
     onSelectTheme: (AppTheme) -> Unit
 ) {
-    val cardShape = RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = cardShape,
-        color = BgCard,
-        border = BorderStroke(1.dp, Dojo.SoftBorder),
-        shadowElevation = if (Dojo.isMaterial) 2.dp else 0.dp
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BgCard, RoundedCornerShape(12.dp))
+            .border(1.dp, Dojo.SoftBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(Dojo.IconBg, RoundedCornerShape(8.dp))
+                    .border(1.dp, Dojo.IconBorder, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    Icons.Default.Palette,
+                    contentDescription = null,
+                    tint = AccentRed,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Theme",
+                    color = TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Active: ${selectedTheme.displayName}",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppTheme.entries.forEach { theme ->
+                val isSelected = theme == selectedTheme
+                val optionShape = RoundedCornerShape(10.dp)
+
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .background(Dojo.IconBg, RoundedCornerShape(8.dp))
-                        .border(1.dp, Dojo.IconBorder, RoundedCornerShape(8.dp)),
+                        .weight(1f)
+                        .clip(optionShape)
+                        .background(if (isSelected) Dojo.CyanDeep else BgDeep)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) AccentRed else Dojo.Border,
+                            shape = optionShape
+                        )
+                        .clickable { onSelectTheme(theme) }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Default.Palette,
-                        contentDescription = null,
-                        tint = AccentRed,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                Column(Modifier.weight(1f)) {
                     Text(
-                        "Theme",
-                        color = TextPrimary,
+                        text = theme.displayName,
+                        color = if (isSelected) TextPrimary else TextSecondary,
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "Active: ${selectedTheme.displayName}",
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AppTheme.entries.forEach { theme ->
-                    val isSelected = theme == selectedTheme
-                    val swatchBg = if (theme == AppTheme.DojoPulse) Color(0xFF060A12) else Color(0xFFF7F9FC)
-                    val swatchAccent = if (theme == AppTheme.DojoPulse) Color(0xFF00B8D4) else Color(0xFF1A73E8)
-                    val optionShape = RoundedCornerShape(10.dp)
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(optionShape)
-                            .background(if (isSelected) Dojo.CyanDeep else BgDeep)
-                            .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) AccentRed else Dojo.Border,
-                                shape = optionShape
-                            )
-                            .clickable { onSelectTheme(theme) }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(swatchBg)
-                                .border(1.5.dp, swatchAccent, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchAccent)
-                            )
-                        }
-                        Text(
-                            text = theme.displayName,
-                            color = if (isSelected) TextPrimary else TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isSelected) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = "Selected",
-                                tint = AccentRed,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -1344,76 +1311,67 @@ private fun PfSettingsRow(
     badge: String? = null,
     onClick: () -> Unit = {}
 ) {
-    val rowShape = RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp)
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(rowShape)
-            .clickable { onClick() },
-        shape = rowShape,
-        color = BgCard,
-        border = BorderStroke(1.dp, Dojo.SoftBorder),
-        shadowElevation = if (Dojo.isMaterial) 2.dp else 0.dp
+            .background(BgCard, RoundedCornerShape(12.dp))
+            .border(1.dp, Dojo.SoftBorder, RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .size(36.dp)
+                .background(iconBg, RoundedCornerShape(8.dp))
+                .border(1.dp, iconBorder, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(iconBg, RoundedCornerShape(8.dp))
-                    .border(1.dp, iconBorder, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(17.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(icon, null, tint = iconTint, modifier = Modifier.size(17.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        title,
-                        color = TextPrimary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (badge != null) {
-                        Box(
-                            Modifier
-                                .background(EmeraldGreen.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-                                .border(1.dp, EmeraldGreen.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                badge,
-                                color = EmeraldGreen,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                Text(
+                    title,
+                    color = TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (badge != null) {
+                    Box(
+                        Modifier
+                            .background(EmeraldGreen.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                            .border(1.dp, EmeraldGreen.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            badge,
+                            color = EmeraldGreen,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    subtitle,
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
-            Icon(Icons.Default.ChevronRight, null, tint = TextDim, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                color = TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        Icon(Icons.Default.ChevronRight, null, tint = TextDim, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -1433,7 +1391,7 @@ private fun PfLogoutSection(onLogout: () -> Unit) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp))
                 .background(BgCard)
-                .border(1.dp, Dojo.Border, RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp))
+                .border(1.dp, Dojo.Border, RoundedCornerShape(12.dp))
                 .clickable { onLogout() }
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
