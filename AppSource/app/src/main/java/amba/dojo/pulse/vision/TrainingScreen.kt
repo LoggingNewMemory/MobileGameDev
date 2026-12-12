@@ -101,15 +101,6 @@ fun TrainingScreen(
     var isRoutineFinished by remember { mutableStateOf(false) }
     var stepNoticeMessage by remember { mutableStateOf<String?>(null) }
 
-    // 3-minute Drill Timer countdown (180 seconds)
-    var timeLeftSeconds by remember { mutableIntStateOf(180) }
-    LaunchedEffect(Unit) {
-        while (timeLeftSeconds > 0) {
-            delay(1000L)
-            timeLeftSeconds--
-        }
-    }
-
     // Auto-clear step completion notice after 3 seconds
     LaunchedEffect(stepNoticeMessage) {
         if (stepNoticeMessage != null) {
@@ -285,7 +276,6 @@ fun TrainingScreen(
         // Cyberpunk / Tactical HUD Layer
         TrainingHudOverlay(
             telemetry = telemetry,
-            timeLeftSeconds = timeLeftSeconds,
             currentRoutine = currentRoutine,
             currentStepIndex = currentStepIndex,
             currentStepCount = currentStepCount,
@@ -314,7 +304,6 @@ fun TrainingScreen(
 @Composable
 fun TrainingHudOverlay(
     telemetry: TrainingTelemetry,
-    timeLeftSeconds: Int,
     currentRoutine: TrainingExerciseRoutine,
     currentStepIndex: Int,
     currentStepCount: Int,
@@ -328,9 +317,6 @@ fun TrainingHudOverlay(
 ) {
     val accentRed = Color(0xFF0A2A3B)
     val accentPink = Color(0xFF22D3EE)
-    val minutes = timeLeftSeconds / 60
-    val seconds = timeLeftSeconds % 60
-    val timerString = String.format("%02d:%02d", minutes, seconds)
     val currentStep = if (currentStepIndex < currentRoutine.steps.size) currentRoutine.steps[currentStepIndex] else null
 
     Column(
@@ -345,7 +331,7 @@ fun TrainingHudOverlay(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.Start
             ) {
                 IconButton(
                     onClick = onBack,
@@ -358,25 +344,6 @@ fun TrainingHudOverlay(
                         contentDescription = "Back",
                         tint = Color.White
                     )
-                }
-
-                // Session Timer
-                Box(
-                    modifier = Modifier
-                        .background(Color(0xAA121212), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Timer, contentDescription = null, tint = accentPink, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            timerString,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GoogleSans
-                        )
-                    }
                 }
             }
 
