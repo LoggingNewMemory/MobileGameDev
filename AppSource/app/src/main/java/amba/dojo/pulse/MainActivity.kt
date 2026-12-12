@@ -203,7 +203,8 @@ class MainActivity : FragmentActivity() {
                                     onNavigate = navigateTab,
                                     onOpenTutorial = { navController.navigate("tutorial") },
                                     onOpenWorkout = { id -> navController.navigate("workout/$id") },
-                                    onOpenArenas = { navController.navigate("arenas") }
+                                    onOpenArenas = { navController.navigate("arenas") },
+                                    onStartProgramDay = { dayIndex -> navController.navigate("training/$dayIndex") }
                                 )
                             }
                             composable("progres") {
@@ -281,6 +282,27 @@ class MainActivity : FragmentActivity() {
                                     }
                                 )
                                 // Record start time when training composable enters
+                                LaunchedEffect(Unit) { trainingStartMs = System.currentTimeMillis() }
+                            }
+                            composable(
+                                route = "training/{routineIndex}",
+                                arguments = listOf(navArgument("routineIndex") { type = NavType.IntType })
+                            ) { entry ->
+                                val routineIndex = entry.arguments?.getInt("routineIndex")
+                                amba.dojo.pulse.vision.TrainingScreen(
+                                    initialRoutineIndex = routineIndex,
+                                    onFinishTraining = { telemetry ->
+                                        val durationSecs = ((System.currentTimeMillis() - trainingStartMs) / 1000).toInt()
+                                        TrainingRepository.save(telemetry, durationSecs)
+                                        navController.popBackStack()
+                                    },
+                                    onNavigateBack = {
+                                        navController.popBackStack()
+                                    },
+                                    onOpenTutorial = {
+                                        navController.navigate("tutorial")
+                                    }
+                                )
                                 LaunchedEffect(Unit) { trainingStartMs = System.currentTimeMillis() }
                             }
                             composable("tutorial") {

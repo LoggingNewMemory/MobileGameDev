@@ -40,6 +40,7 @@ import java.util.concurrent.Executors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrainingScreen(
+    initialRoutineIndex: Int? = null,
     onFinishTraining: (TrainingTelemetry) -> Unit,
     onNavigateBack: () -> Unit,
     onOpenTutorial: () -> Unit = {}
@@ -79,10 +80,12 @@ fun TrainingScreen(
     val classifier = remember { PunchClassifier(FighterStance.ORTHODOX, aiClassifier) }
 
     // Guided Dummy Training Routine State
-    // Open on the fighter's current program day, with reps scaled to their level
+    // Open on the requested routine or the fighter's current program day, with reps scaled to their level
     val program = remember { TrainingRepository.programProgress.value }
     val routines = remember { PresetExercises.routinesFor(program.level) }
-    var selectedRoutineIndex by remember { mutableIntStateOf(program.day - 1) }
+    var selectedRoutineIndex by remember {
+        mutableIntStateOf((initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex))
+    }
     val currentRoutine = routines[selectedRoutineIndex]
     var currentStepIndex by remember { mutableIntStateOf(0) }
     var currentStepCount by remember { mutableIntStateOf(0) }
