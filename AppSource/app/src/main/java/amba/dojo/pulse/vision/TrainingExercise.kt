@@ -1,6 +1,7 @@
 package amba.dojo.pulse.vision
 
 import androidx.compose.ui.graphics.Color
+import kotlin.random.Random
 
 data class ExerciseStep(
     val id: String,
@@ -146,44 +147,84 @@ object PresetExercises {
         "Right Hooks", "Turn off the rear foot and swing the right arm across.", Color(0xFF81C784)
     ) { it == PunchType.RIGHT_HOOK }
 
-    /** Level 1 targets for each day. */
-    private val PROGRAM: List<List<Pair<Technique, Int>>> = listOf(
-        listOf(UPPERCUTS to 10),
-        listOf(UPPERCUTS to 12, JABS to 10),
-        listOf(UPPERCUTS to 12, JABS to 12, CROSSES to 10),
-        listOf(JABS to 10, CROSSES to 10, LEFT_HOOKS to 10),
-        listOf(LEFT_HOOKS to 10, RIGHT_HOOKS to 10, UPPERCUTS to 15),
-        listOf(JABS to 10, CROSSES to 10, LEFT_HOOKS to 10, RIGHT_HOOKS to 10, UPPERCUTS to 10),
-        listOf(JABS to 15)
+    private val ALL_TECHNIQUES = listOf(UPPERCUTS, JABS, CROSSES, LEFT_HOOKS, RIGHT_HOOKS)
+
+    private data class DayTemplate(
+        val minTechniques: Int,
+        val maxTechniques: Int,
+        val baseRepChoices: List<Int>
+    )
+
+    /** Weekly intensity curve: builds from warm-up (Day 1) to peak (Day 6) and light speed recovery (Day 7). */
+    private val DAY_TEMPLATES = listOf(
+        DayTemplate(1, 2, listOf(10, 12, 14)),
+        DayTemplate(2, 2, listOf(10, 12, 14)),
+        DayTemplate(2, 3, listOf(10, 12, 14)),
+        DayTemplate(3, 3, listOf(10, 12, 14, 15)),
+        DayTemplate(3, 4, listOf(10, 12, 14, 15)),
+        DayTemplate(4, 5, listOf(8, 10, 12)),
+        DayTemplate(1, 2, listOf(12, 14, 16))
     )
 
     /** Each level adds a quarter of the level 1 reps. */
-    private fun repsAt(level: Int, baseReps: Int): Int = baseReps + baseReps * (level - 1) / 4
+    private fun repsAt(level: Int, baseReps: Int): Int {
+        val safeLevel = level.coerceIn(1, ProgramProgress.MAX_LEVEL)
+        return baseReps + baseReps * (safeLevel - 1) / 4
+    }
 
-    fun dailyProgram(level: Int): List<TrainingExerciseRoutine> = PROGRAM.mapIndexed { index, targets ->
-        val day = index + 1
-        TrainingExerciseRoutine(
-            id = "program_day_$day",
-            name = "Program Day $day",
-            code = "SYS.DAY-0$day",
-            subtitle = "DAY $day • LEVEL $level",
-            description = targets.joinToString { it.first.name },
-            steps = targets.mapIndexed { stepIndex, (technique, baseReps) ->
-                val reps = repsAt(level, baseReps)
-                ExerciseStep(
-                    id = "program_day_${day}_step_${stepIndex + 1}",
-                    title = "Do $reps ${technique.name}",
-                    targetCount = reps,
-                    targetPunchName = technique.name,
-                    instruction = technique.instruction,
-                    badgeColor = technique.badgeColor,
-                    matches = technique.matches
-                )
+    /**
+     * Generates a randomized 7-day boxing program for the given [week] and [level].
+     * Deterministic within the same week so preview and camera training match,
+     * while each new week produces a fresh set of combinations and rep targets.
+     */
+    fun dailyProgram(level: Int, week: Int = 1): List<TrainingExerciseRoutine> {
+        val safeWeek = week.coerceAtLeast(1)
+        val safeLevel = level.coerceIn(1, ProgramProgress.MAX_LEVEL)
+        val rng = Random(safeWeek.toLong() * 0x9E3779B9L xor 0x517CC1B7L)
+        var previousNames: List<String> = emptyList()
+
+        return DAY_TEMPLATES.mapIndexed { index, template ->
+            val day = index + 1
+            val count = if (template.minTechniques == template.maxTechniques) {
+                template.minTechniques
+            } else {
+                rng.nextInt(template.minTechniques, template.maxTechniques + 1)
             }
-        )
+
+            var chosen = ALL_TECHNIQUES.shuffled(rng).take(count)
+            if (chosen.map { it.name } == previousNames) {
+                chosen = ALL_TECHNIQUES.shuffled(rng).take(count)
+            }
+            previousNames = chosen.map { it.name }
+
+            val targets = chosen.map { technique ->
+                val baseReps = template.baseRepChoices[rng.nextInt(template.baseRepChoices.size)]
+                technique to baseReps
+            }
+
+            TrainingExerciseRoutine(
+                id = "program_w${safeWeek}_day_$day",
+                name = "Program Day $day",
+                code = "SYS.W$safeWeek-D0$day",
+                subtitle = "WEEK $safeWeek • DAY $day • LEVEL $safeLevel",
+                description = targets.joinToString { it.first.name },
+                steps = targets.mapIndexed { stepIndex, (technique, baseReps) ->
+                    val reps = repsAt(safeLevel, baseReps)
+                    ExerciseStep(
+                        id = "program_w${safeWeek}_day_${day}_step_${stepIndex + 1}",
+                        title = "Do $reps ${technique.name}",
+                        targetCount = reps,
+                        targetPunchName = technique.name,
+                        instruction = technique.instruction,
+                        badgeColor = technique.badgeColor,
+                        matches = technique.matches
+                    )
+                }
+            )
+        }
     }
 
     /** Everything the training screen can cycle through: program days first, so index = day - 1. */
-    fun routinesFor(level: Int): List<TrainingExerciseRoutine> =
-        dailyProgram(level) + listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
+    fun routinesFor(level: Int, week: Int = 1): List<TrainingExerciseRoutine> =
+        dailyProgram(level, week) + listOf(DRILL_PRECISION_COMBO, DRILL_HOOKS_BURNOUT)
 }

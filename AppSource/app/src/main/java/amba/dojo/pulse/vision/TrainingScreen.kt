@@ -80,9 +80,12 @@ fun TrainingScreen(
     val classifier = remember { PunchClassifier(FighterStance.ORTHODOX, aiClassifier) }
 
     // Guided Dummy Training Routine State
-    // Open on the requested routine or the fighter's current program day, with reps scaled to their level
-    val program = remember { TrainingRepository.programProgress.value }
-    val routines = remember { PresetExercises.routinesFor(program.level) }
+    // Open on the requested routine or the fighter's current program day, with reps scaled to their level & week
+    val program by TrainingRepository.programProgress.collectAsState()
+    val routines = remember(program.level, program.week) {
+        PresetExercises.routinesFor(program.level, program.week)
+    }
+    val currentRoutines by rememberUpdatedState(routines)
     var selectedRoutineIndex by remember {
         mutableIntStateOf((initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex))
     }
@@ -162,7 +165,7 @@ fun TrainingScreen(
                                         if (updated.totalStrikes > lastRecordedStrikes) {
                                             lastRecordedStrikes = updated.totalStrikes
                                             // This analyzer is created once, so read the selected drill here
-                                            val routine = routines[selectedRoutineIndex]
+                                            val routine = currentRoutines[selectedRoutineIndex]
                                             if (!isRoutineFinished && currentStepIndex < routine.steps.size) {
                                                 val step = routine.steps[currentStepIndex]
                                                 if (step.matches(updated.lastDetectedPunch)) {

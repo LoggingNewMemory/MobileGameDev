@@ -199,10 +199,18 @@ object TrainingRepository {
                 }
                 val cloudRuns = snap.getLong("programSessions")?.toInt()
                 val cloudXp = snap.getLong("programPoints")?.toInt()
-                if (cloudRuns != null && cloudXp != null && cloudRuns > _programProgress.value.sessions) {
-                    val cloudProgram = ProgramProgress(cloudRuns, cloudXp)
-                    _programProgress.value = cloudProgram
-                    persistProgramLocal(uid, cloudProgram)
+                val cloudSelectedLevel = snap.getLong("programSelectedLevel")?.toInt()
+                    ?.takeIf { it in 1..ProgramProgress.MAX_LEVEL }
+                val current = _programProgress.value
+                val hasNewerRuns = cloudRuns != null && cloudXp != null && cloudRuns > current.sessions
+                val mergedProgram = ProgramProgress(
+                    sessions = if (hasNewerRuns) cloudRuns!! else current.sessions,
+                    points = if (hasNewerRuns) cloudXp!! else current.points,
+                    selectedLevel = cloudSelectedLevel ?: current.selectedLevel
+                )
+                if (mergedProgram != current) {
+                    _programProgress.value = mergedProgram
+                    persistProgramLocal(uid, mergedProgram)
                 }
             }
         }
@@ -310,6 +318,15 @@ object TrainingRepository {
         updateCloudProgram(uid, program)
     }
 
+    /** Manually set the fighter's 7-day program level (1..MAX_LEVEL), persisted locally and to Firestore. */
+    fun setProgramLevel(level: Int) {
+        val updated = _programProgress.value.withLevel(level)
+        _programProgress.value = updated
+        persistProgramLocal(currentUid ?: GUEST_ID, updated)
+        val uid = currentUid ?: return
+        updateCloudProgram(uid, updated)
+    }
+
     // ── Redeem Dojo Points for a voucher ─────────────────────────────────────
     fun redeemReward(title: String, subtitle: String, cost: Int): UserVoucher? {
         if (_points.value < cost) return null
@@ -386,10 +403,11 @@ object TrainingRepository {
 
     private fun updateCloudProgram(uid: String, program: ProgramProgress) {
         val firestore = db ?: return
-        val payload = hashMapOf(
+        val payload = hashMapOf<String, Any>(
             "programSessions" to program.sessions,
             "programPoints" to program.points
         )
+        program.selectedLevel?.let { payload["programSelectedLevel"] = it }
         firestore.collection("users").document(uid)
             .set(payload, SetOptions.merge())
             .addOnFailureListener { e -> Log.w(TAG, "Failed to update program: ${e.message}") }
@@ -455,20 +473,25 @@ object TrainingRepository {
     private fun keyGoal(uid: String)     = "goal_$uid"
     private fun keyProgramRuns(uid: String)   = "program_sessions_$uid"
     private fun keyProgramPoints(uid: String) = "program_points_$uid"
+    private fun keyProgramLevel(uid: String)  = "program_selected_level_$uid"
 
     private fun persistProgramLocal(uid: String, program: ProgramProgress) {
         if (!initialized) return
         prefs.edit {
             putInt(keyProgramRuns(uid), program.sessions)
             putInt(keyProgramPoints(uid), program.points)
+            putInt(keyProgramLevel(uid), program.selectedLevel ?: 0)
         }
     }
 
     private fun loadProgramLocal(uid: String): ProgramProgress {
         if (!initialized) return ProgramProgress()
+        val savedLevel = prefs.getInt(keyProgramLevel(uid), 0)
+            .takeIf { it in 1..ProgramProgress.MAX_LEVEL }
         return ProgramProgress(
             sessions = prefs.getInt(keyProgramRuns(uid), 0),
-            points = prefs.getInt(keyProgramPoints(uid), 0)
+            points = prefs.getInt(keyProgramPoints(uid), 0),
+            selectedLevel = savedLevel
         )
     }
 

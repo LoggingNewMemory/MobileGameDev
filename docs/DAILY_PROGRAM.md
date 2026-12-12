@@ -1,27 +1,26 @@
 # 7-Day Boxing Program
 
-The training screen opens on your current program day. "Ganti Drill" cycles through
-all seven days, then the two original drills.
+The 7-Day Boxing Program lives in its own screen accessible from the Training tab.
+The camera training screen opens on the selected day (or your current program day),
+and "Ganti Drill" cycles through all seven days followed by the two original drills.
 
-Level 1 targets:
+## Weekly Randomization
 
-| Day | Punches |
-|-----|---------|
-| 1 | 10 uppercuts |
-| 2 | 12 uppercuts, 10 jabs |
-| 3 | 12 uppercuts, 12 jabs, 10 crosses |
-| 4 | 10 jabs, 10 crosses, 10 left hooks |
-| 5 | 10 left hooks, 10 right hooks, 15 uppercuts |
-| 6 | 10 each of jabs, crosses, left hooks, right hooks, uppercuts |
-| 7 | 15 jabs |
+Each week (every 7 completed sessions) generates a fresh randomized 7-day schedule
+seeded by the current week number. Within the same week, the schedule stays consistent
+between the program preview and the camera training screen, and follows a weekly
+intensity curve from warm-up (Day 1) to peak full-arsenal volume (Day 6) and speed
+recovery (Day 7).
 
-## Progression
+## Progression & Levels
 
 - Pressing **Finish Training** after landing at least one punch moves you to the next day.
-  After day 7 it starts again at day 1.
-- The Dojo Points earned in those sessions raise your level: one level per 100 points,
+  After Day 7, the week counter increments and a new randomized 7-day plan begins at Day 1.
+- Dojo Points earned in sessions raise your earned level: one level per 100 points,
   up to level 10. Spending points on vouchers does not lower it.
+- Fighters can also manually change their active training level (`1..10`) directly in the
+  7-Day Program screen; the chosen level is persisted locally and synced to Firestore,
+  and immediately scales all rep targets in both the program list and live camera training.
 - Each level adds a quarter of the level 1 reps (level 5 is double, level 10 is 3.25 times).
 
-There is no form or angle check. Punches are counted by the existing detector.
 Progress is saved per account; guest progress stays on the device.
