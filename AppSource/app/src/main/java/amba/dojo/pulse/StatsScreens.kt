@@ -692,8 +692,6 @@ fun ProfilScreen(onNavigate: (String) -> Unit = {}, onLogout: () -> Unit = {}) {
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Logout, contentDescription = null, tint = AccentCoral, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
                             Text("LOG OUT", color = AccentCoral, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
                     }

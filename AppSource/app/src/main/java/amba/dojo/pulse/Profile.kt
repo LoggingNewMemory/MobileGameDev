@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1312,6 +1311,7 @@ private fun PfSettingsRow(
 
 @Composable
 private fun PfLogoutSection(onLogout: () -> Unit) {
+    val shape = RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1319,28 +1319,29 @@ private fun PfLogoutSection(onLogout: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(if (Dojo.isMaterial) 16.dp else 12.dp))
-                .background(BgCard)
-                .border(1.dp, Dojo.Border, RoundedCornerShape(12.dp))
-                .clickable { onLogout() }
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            onClick = onLogout,
+            modifier = Modifier.fillMaxWidth(),
+            shape = shape,
+            color = BgCard,
+            border = BorderStroke(1.dp, Dojo.Border)
         ) {
-            Icon(Icons.AutoMirrored.Filled.Logout, null, tint = AccentCoral, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "LOG OUT",
-                color = AccentCoral,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                maxLines = 1,
-                softWrap = false
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "LOG OUT",
+                    color = AccentCoral,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
