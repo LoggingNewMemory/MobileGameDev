@@ -326,13 +326,14 @@ fun DailyProgramScreen(
                             val dayNumber = index + 1
                             val isCurrent = !isPreview && dayNumber == program.day
                             val isCompletedInCycle = !isPreview && dayNumber < program.day
+                            val isLocked = isPreview || dayNumber > program.day
                             ProgramDayCard(
                                 dayNumber = dayNumber,
                                 routine = routine,
                                 isCurrent = isCurrent,
                                 isCompleted = isCompletedInCycle,
-                                isPreview = isPreview,
-                                onClick = { if (!isPreview) onStartDay(index) }
+                                isLocked = isLocked,
+                                onClick = { if (!isLocked) onStartDay(index) }
                             )
                         }
                     }
@@ -422,19 +423,19 @@ private fun ProgramDayCard(
     routine: TrainingExerciseRoutine,
     isCurrent: Boolean,
     isCompleted: Boolean,
-    isPreview: Boolean = false,
+    isLocked: Boolean = false,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(12.dp)
     val stepsSummary = routine.steps.joinToString(" • ") { "${it.targetCount} ${it.targetPunchName}" }
 
     val cardBg = when {
-        isPreview -> Dojo.Surface.copy(alpha = 0.55f)
+        isLocked -> Dojo.Surface.copy(alpha = 0.55f)
         isCurrent -> Dojo.CyanDeep
         else -> Dojo.Surface
     }
     val cardBorder = when {
-        isPreview -> Dojo.Dim.copy(alpha = 0.35f)
+        isLocked -> Dojo.Dim.copy(alpha = 0.35f)
         isCurrent -> Dojo.CyanSoft.copy(alpha = 0.7f)
         else -> Dojo.Border
     }
@@ -445,7 +446,7 @@ private fun ProgramDayCard(
             .clip(shape)
             .background(cardBg)
             .border(1.dp, cardBorder, shape)
-            .then(if (isPreview) Modifier else Modifier.clickable { onClick() })
+            .then(if (isLocked) Modifier else Modifier.clickable { onClick() })
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -455,7 +456,7 @@ private fun ProgramDayCard(
                 .clip(CircleShape)
                 .background(
                     when {
-                        isPreview -> Dojo.SurfaceAlt.copy(alpha = 0.7f)
+                        isLocked -> Dojo.SurfaceAlt.copy(alpha = 0.7f)
                         isCurrent -> Dojo.Red
                         isCompleted -> Color(0xFF166534)
                         else -> Dojo.SurfaceAlt
@@ -464,7 +465,7 @@ private fun ProgramDayCard(
             contentAlignment = Alignment.Center
         ) {
             when {
-                isPreview -> MonoLabel("D$dayNumber", size = 10, color = Dojo.Dim, bold = true)
+                isLocked -> Icon(Icons.Default.Lock, contentDescription = "Locked", tint = Dojo.Dim, modifier = Modifier.size(15.dp))
                 isCompleted -> Icon(Icons.Default.Check, contentDescription = "Completed", tint = Color.White, modifier = Modifier.size(16.dp))
                 else -> MonoLabel("D$dayNumber", size = 10, color = if (isCurrent) Color.White else Dojo.Muted, bold = true)
             }
@@ -477,13 +478,13 @@ private fun ProgramDayCard(
             ) {
                 Text(
                     routine.name,
-                    color = if (isPreview) Dojo.Muted else Dojo.Text,
+                    color = if (isLocked) Dojo.Muted else Dojo.Text,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (isCurrent) {
                     DojoTag("TODAY", color = Dojo.CyanSoft)
-                } else if (isPreview) {
+                } else if (isLocked) {
                     DojoTag("LOCKED", color = Dojo.Dim)
                 }
             }
@@ -492,7 +493,7 @@ private fun ProgramDayCard(
                 stepsSummary,
                 size = 9,
                 color = when {
-                    isPreview -> Dojo.Dim
+                    isLocked -> Dojo.Dim
                     isCurrent -> Dojo.Text.copy(alpha = 0.85f)
                     else -> Dojo.Muted
                 }
@@ -503,7 +504,7 @@ private fun ProgramDayCard(
             Text(
                 "${routine.targetReps}",
                 color = when {
-                    isPreview -> Dojo.Dim
+                    isLocked -> Dojo.Dim
                     isCurrent -> Dojo.CyanSoft
                     else -> Dojo.Text
                 },
@@ -511,7 +512,7 @@ private fun ProgramDayCard(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
-            MonoLabel("REPS", size = 8, color = if (isPreview) Dojo.Dim else Dojo.Muted)
+            MonoLabel("REPS", size = 8, color = if (isLocked) Dojo.Dim else Dojo.Muted)
         }
     }
 }

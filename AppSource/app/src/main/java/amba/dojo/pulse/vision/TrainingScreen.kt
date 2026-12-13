@@ -91,10 +91,19 @@ fun TrainingScreen(
         if (customRoutine != null) listOf(customRoutine) + base else base
     }
     val currentRoutines by rememberUpdatedState(routines)
+    val programDayOffset = if (customRoutine != null) 1 else 0
+    fun isLockedProgramIndex(idx: Int): Boolean {
+        val dayIdx = idx - programDayOffset
+        return dayIdx in program.day until ProgramProgress.DAYS
+    }
     var selectedRoutineIndex by remember {
         mutableIntStateOf(
-            if (customRoutine != null) 0
-            else (initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex)
+            if (customRoutine != null) {
+                0
+            } else {
+                val requested = (initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex)
+                if (requested in program.day until ProgramProgress.DAYS) program.day - 1 else requested
+            }
         )
     }
     val currentRoutine = routines[selectedRoutineIndex]
@@ -285,7 +294,13 @@ fun TrainingScreen(
             isRoutineFinished = isRoutineFinished,
             stepNoticeMessage = stepNoticeMessage,
             onCycleRoutine = {
-                selectedRoutineIndex = (selectedRoutineIndex + 1) % routines.size
+                var nextIdx = (selectedRoutineIndex + 1) % routines.size
+                var guard = 0
+                while (isLockedProgramIndex(nextIdx) && guard < routines.size) {
+                    nextIdx = (nextIdx + 1) % routines.size
+                    guard++
+                }
+                selectedRoutineIndex = nextIdx
                 currentStepIndex = 0
                 currentStepCount = 0
                 isRoutineFinished = false
