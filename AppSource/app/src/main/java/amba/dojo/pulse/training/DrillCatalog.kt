@@ -34,6 +34,10 @@ object DrillCatalog {
     @Volatile
     var activeCustomRoutine: TrainingExerciseRoutine? = null
 
+    /** Optional (planId, dayNumber) if the active custom routine was launched from a Custom Plan. */
+    @Volatile
+    var activeCustomPlanDay: Pair<String, Int>? = null
+
     val filterGroups: List<String> = listOf("All", "Straight", "Uppercut", "Hook", "Combo")
 
     val categories: List<DrillCategory> = listOf(

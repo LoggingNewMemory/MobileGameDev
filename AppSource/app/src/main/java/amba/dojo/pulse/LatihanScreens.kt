@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import amba.dojo.pulse.training.CustomStudioEntryCard
 import amba.dojo.pulse.training.DrillCatalog
 import amba.dojo.pulse.training.DrillCategoryCard
 import amba.dojo.pulse.training.TrainingSearchBar
@@ -68,9 +69,12 @@ fun LatihanScreen(
     onOpenWorkout: (String) -> Unit = {},
     onOpenArenas: () -> Unit = {},
     onOpenProgram: () -> Unit = {},
-    onOpenDrillSetup: (String) -> Unit = {}
+    onOpenDrillSetup: (String) -> Unit = {},
+    onOpenCustomStudio: () -> Unit = {}
 ) {
     val program by TrainingRepository.programProgress.collectAsState()
+    val customTrainings by TrainingRepository.customTrainings.collectAsState()
+    val customPlans by TrainingRepository.customPlans.collectAsState()
     val availableDisciplines = remember {
         if (MainActivity.hideFrontendOnlyUi) {
             Disciplines.filter { it.key == "boxing" }
@@ -147,6 +151,14 @@ fun LatihanScreen(
                 DailyProgramEntryCard(
                     program = program,
                     onClick = onOpenProgram
+                )
+            }
+
+            if (selectedGroup == "All" && (trimmedQuery.isEmpty() || "custom studio plan training".contains(trimmedQuery, ignoreCase = true))) {
+                CustomStudioEntryCard(
+                    trainingsCount = customTrainings.size,
+                    plansCount = customPlans.size,
+                    onClick = onOpenCustomStudio
                 )
             }
 

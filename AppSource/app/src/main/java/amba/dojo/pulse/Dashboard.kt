@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import amba.dojo.pulse.training.CustomStudioEntryCard
 import amba.dojo.pulse.ui.theme.*
 import amba.dojo.pulse.vision.PresetExercises
 import amba.dojo.pulse.vision.ProgramProgress
@@ -59,7 +60,8 @@ fun DashboardPage(
     onOpenProgram: () -> Unit = {},
     onStartProgramDay: (Int) -> Unit = {},
     onOpenDrillSetup: (String) -> Unit = {},
-    onOpenTutorial: () -> Unit = {}
+    onOpenTutorial: () -> Unit = {},
+    onOpenCustomStudio: () -> Unit = {}
 ) {
     val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
     val name = user?.displayName?.takeIf { it.isNotBlank() }?.substringBefore(' ')
@@ -70,6 +72,8 @@ fun DashboardPage(
     val dailyGoal by TrainingRepository.dailyGoalPunches.collectAsState()
     val points by TrainingRepository.points.collectAsState()
     val program by TrainingRepository.programProgress.collectAsState()
+    val customTrainings by TrainingRepository.customTrainings.collectAsState()
+    val customPlans by TrainingRepository.customPlans.collectAsState()
 
     val stats = remember(sessions) { TrainingRepository.weeklyStats() }
     val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
@@ -159,6 +163,12 @@ fun DashboardPage(
                 onOpenDrillSetup = onOpenDrillSetup,
                 onOpenTutorial = onOpenTutorial,
                 onViewAll = { onNavigate("latihan") }
+            )
+
+            CustomStudioEntryCard(
+                trainingsCount = customTrainings.size,
+                plansCount = customPlans.size,
+                onClick = onOpenCustomStudio
             )
 
             LastSessionCard(

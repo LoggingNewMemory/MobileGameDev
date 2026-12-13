@@ -52,6 +52,10 @@ import amba.dojo.pulse.market.MarketScreen
 import amba.dojo.pulse.market.CartScreen
 import amba.dojo.pulse.market.CheckoutScreen
 import amba.dojo.pulse.market.QrisPaymentScreen
+import amba.dojo.pulse.training.CustomHubScreen
+import amba.dojo.pulse.training.CustomPlanBuilderScreen
+import amba.dojo.pulse.training.CustomPlanDetailScreen
+import amba.dojo.pulse.training.CustomTrainingBuilderScreen
 import amba.dojo.pulse.training.DrillCatalog
 import amba.dojo.pulse.training.DrillSetupScreen
 import androidx.navigation.NavType
@@ -228,7 +232,8 @@ class MainActivity : FragmentActivity() {
                                     onOpenProgram = { navController.navigate("daily_program") },
                                     onStartProgramDay = { dayIndex -> navController.navigate("training/$dayIndex") },
                                     onOpenDrillSetup = { categoryId -> navController.navigate("drill_setup/$categoryId") },
-                                    onOpenTutorial = { navController.navigate("tutorial") }
+                                    onOpenTutorial = { navController.navigate("tutorial") },
+                                    onOpenCustomStudio = { navController.navigate("custom_hub") }
                                 )
                             }
                             composable("latihan") {
@@ -238,7 +243,79 @@ class MainActivity : FragmentActivity() {
                                     onOpenWorkout = { id -> navController.navigate("workout/$id") },
                                     onOpenArenas = { navController.navigate("arenas") },
                                     onOpenProgram = { navController.navigate("daily_program") },
-                                    onOpenDrillSetup = { categoryId -> navController.navigate("drill_setup/$categoryId") }
+                                    onOpenDrillSetup = { categoryId -> navController.navigate("drill_setup/$categoryId") },
+                                    onOpenCustomStudio = { navController.navigate("custom_hub") }
+                                )
+                            }
+                            composable("custom_hub") {
+                                CustomHubScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onCreateTraining = { navController.navigate("custom_training_builder") },
+                                    onEditTraining = { id -> navController.navigate("custom_training_builder/$id") },
+                                    onStartRoutine = { routine ->
+                                        DrillCatalog.activeCustomRoutine = routine
+                                        DrillCatalog.activeCustomPlanDay = null
+                                        navController.navigate("training/custom")
+                                    },
+                                    onCreatePlan = { navController.navigate("custom_plan_builder") },
+                                    onEditPlan = { id -> navController.navigate("custom_plan_builder/$id") },
+                                    onOpenPlan = { planId -> navController.navigate("custom_plan/$planId") }
+                                )
+                            }
+                            composable("custom_training_builder") {
+                                CustomTrainingBuilderScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSaved = { navController.popBackStack() },
+                                    onSaveAndStart = { routine ->
+                                        DrillCatalog.activeCustomRoutine = routine
+                                        DrillCatalog.activeCustomPlanDay = null
+                                        navController.popBackStack()
+                                        navController.navigate("training/custom")
+                                    }
+                                )
+                            }
+                            composable("custom_training_builder/{id}") { entry ->
+                                val id = entry.arguments?.getString("id")
+                                CustomTrainingBuilderScreen(
+                                    trainingId = id,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSaved = { navController.popBackStack() },
+                                    onSaveAndStart = { routine ->
+                                        DrillCatalog.activeCustomRoutine = routine
+                                        DrillCatalog.activeCustomPlanDay = null
+                                        navController.popBackStack()
+                                        navController.navigate("training/custom")
+                                    }
+                                )
+                            }
+                            composable("custom_plan_builder") {
+                                CustomPlanBuilderScreen(
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSaved = { planId ->
+                                        navController.popBackStack()
+                                        navController.navigate("custom_plan/$planId")
+                                    }
+                                )
+                            }
+                            composable("custom_plan_builder/{id}") { entry ->
+                                val id = entry.arguments?.getString("id")
+                                CustomPlanBuilderScreen(
+                                    planId = id,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onSaved = { navController.popBackStack() }
+                                )
+                            }
+                            composable("custom_plan/{planId}") { entry ->
+                                val planId = entry.arguments?.getString("planId") ?: ""
+                                CustomPlanDetailScreen(
+                                    planId = planId,
+                                    onNavigateBack = { navController.popBackStack() },
+                                    onEditPlan = { id -> navController.navigate("custom_plan_builder/$id") },
+                                    onStartPlanDay = { pid, dayNum, routine ->
+                                        DrillCatalog.activeCustomRoutine = routine
+                                        DrillCatalog.activeCustomPlanDay = pid to dayNum
+                                        navController.navigate("training/custom")
+                                    }
                                 )
                             }
                             composable("drill_setup/{categoryId}") { entry ->
@@ -248,6 +325,7 @@ class MainActivity : FragmentActivity() {
                                     onNavigateBack = { navController.popBackStack() },
                                     onStartDrill = { routine ->
                                         DrillCatalog.activeCustomRoutine = routine
+                                        DrillCatalog.activeCustomPlanDay = null
                                         navController.navigate("training/custom")
                                     }
                                 )
@@ -338,14 +416,23 @@ class MainActivity : FragmentActivity() {
                             }
                             composable("training/custom") {
                                 val customRoutine = remember { DrillCatalog.activeCustomRoutine }
+                                val customPlanDay = remember { DrillCatalog.activeCustomPlanDay }
                                 amba.dojo.pulse.vision.TrainingScreen(
                                     customRoutine = customRoutine,
                                     onFinishTraining = { telemetry ->
                                         val durationSecs = ((System.currentTimeMillis() - trainingStartMs) / 1000).toInt()
                                         TrainingRepository.save(telemetry, durationSecs)
+                                        if (telemetry.totalStrikes > 0 && customPlanDay != null) {
+                                            TrainingRepository.markCustomPlanDayCompleted(
+                                                customPlanDay.first,
+                                                customPlanDay.second
+                                            )
+                                        }
+                                        DrillCatalog.activeCustomPlanDay = null
                                         navController.popBackStack()
                                     },
                                     onNavigateBack = {
+                                        DrillCatalog.activeCustomPlanDay = null
                                         navController.popBackStack()
                                     },
                                     onOpenTutorial = {

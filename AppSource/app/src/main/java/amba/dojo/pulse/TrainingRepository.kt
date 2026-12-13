@@ -3,6 +3,10 @@ package amba.dojo.pulse
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import amba.dojo.pulse.training.CustomPlan
+import amba.dojo.pulse.training.CustomPlanDay
+import amba.dojo.pulse.training.CustomTraining
+import amba.dojo.pulse.training.CustomTrainingStep
 import amba.dojo.pulse.vision.ProgramProgress
 import amba.dojo.pulse.vision.TrainingTelemetry
 import androidx.core.content.edit
@@ -92,6 +96,8 @@ object TrainingRepository {
     private var userDocListener: ListenerRegistration? = null
     private var sessionsListener: ListenerRegistration? = null
     private var vouchersListener: ListenerRegistration? = null
+    private var customTrainingsListener: ListenerRegistration? = null
+    private var customPlansListener: ListenerRegistration? = null
 
     private val auth: FirebaseAuth? by lazy {
         try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
@@ -116,6 +122,12 @@ object TrainingRepository {
     private val _programProgress = MutableStateFlow(ProgramProgress())
     val programProgress: StateFlow<ProgramProgress> = _programProgress.asStateFlow()
 
+    private val _customTrainings = MutableStateFlow<List<CustomTraining>>(emptyList())
+    val customTrainings: StateFlow<List<CustomTraining>> = _customTrainings.asStateFlow()
+
+    private val _customPlans = MutableStateFlow<List<CustomPlan>>(emptyList())
+    val customPlans: StateFlow<List<CustomPlan>> = _customPlans.asStateFlow()
+
     // ── Init ─────────────────────────────────────────────────────────────────
     fun init(context: Context) {
         if (initialized) return
@@ -136,7 +148,10 @@ object TrainingRepository {
         detachListeners()
         currentUid = uid
         // Guests have no account, so their program progress stays on the device
-        _programProgress.value = loadProgramLocal(uid ?: GUEST_ID)
+        val owner = uid ?: GUEST_ID
+        _programProgress.value = loadProgramLocal(owner)
+        _customTrainings.value = loadCustomTrainingsLocal(owner)
+        _customPlans.value = loadCustomPlansLocal(owner)
 
         if (uid == null) {
             _sessions.value = emptyList()
@@ -163,6 +178,10 @@ object TrainingRepository {
         sessionsListener = null
         vouchersListener?.remove()
         vouchersListener = null
+        customTrainingsListener?.remove()
+        customTrainingsListener = null
+        customPlansListener?.remove()
+        customPlansListener = null
     }
 
     private fun attachListeners(uid: String) {
@@ -287,6 +306,58 @@ object TrainingRepository {
                 _vouchers.value = cloudVouchers
                 persistVouchersLocal(uid, cloudVouchers)
             }
+
+        customTrainingsListener = userRef.collection("customTrainings")
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    Log.w(TAG, "CustomTrainings listener error: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                val cloudList = snap.documents.mapNotNull { doc ->
+                    val name = doc.getString("name") ?: return@mapNotNull null
+                    val stepsJson = doc.getString("stepsJson") ?: "[]"
+                    val steps = parseStepsJson(stepsJson)
+                    if (steps.isEmpty()) return@mapNotNull null
+                    CustomTraining(
+                        id = doc.id,
+                        name = name,
+                        steps = steps,
+                        createdAtMs = doc.getLong("createdAtMs") ?: 0L
+                    )
+                }
+                _customTrainings.value = cloudList
+                persistCustomTrainingsLocal(uid, cloudList)
+            }
+
+        customPlansListener = userRef.collection("customPlans")
+            .orderBy("createdAtMs", Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    Log.w(TAG, "CustomPlans listener error: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                val cloudList = snap.documents.mapNotNull { doc ->
+                    val name = doc.getString("name") ?: return@mapNotNull null
+                    val daysJson = doc.getString("daysJson") ?: "[]"
+                    val days = parsePlanDaysJson(daysJson)
+                    if (days.isEmpty()) return@mapNotNull null
+                    @Suppress("UNCHECKED_CAST")
+                    val rawCompleted = doc.get("completedDays") as? List<Any?> ?: emptyList()
+                    val completed = rawCompleted.mapNotNull { (it as? Number)?.toInt() }.toSet()
+                    CustomPlan(
+                        id = doc.id,
+                        name = name,
+                        days = days,
+                        completedDays = completed,
+                        createdAtMs = doc.getLong("createdAtMs") ?: 0L
+                    )
+                }
+                _customPlans.value = cloudList
+                persistCustomPlansLocal(uid, cloudList)
+            }
     }
 
     // ── Save a completed session ─────────────────────────────────────────────
@@ -333,6 +404,95 @@ object TrainingRepository {
         persistProgramLocal(currentUid ?: GUEST_ID, updated)
         val uid = currentUid ?: return
         updateCloudProgram(uid, updated)
+    }
+
+    // ── Custom Trainings CRUD ────────────────────────────────────────────────
+    fun saveCustomTraining(training: CustomTraining) {
+        val existingIdx = _customTrainings.value.indexOfFirst { it.id == training.id }
+        val updated = if (existingIdx >= 0) {
+            _customTrainings.value.toMutableList().apply { set(existingIdx, training) }
+        } else {
+            listOf(training) + _customTrainings.value
+        }
+        _customTrainings.value = updated
+        val owner = currentUid ?: GUEST_ID
+        persistCustomTrainingsLocal(owner, updated)
+
+        val uid = currentUid ?: return
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "name" to training.name,
+            "stepsJson" to stepsToJson(training.steps).toString(),
+            "createdAtMs" to training.createdAtMs
+        )
+        firestore.collection("users").document(uid)
+            .collection("customTrainings").document(training.id)
+            .set(payload)
+            .addOnFailureListener { e -> Log.w(TAG, "Failed to save custom training: ${e.message}") }
+    }
+
+    fun deleteCustomTraining(id: String) {
+        val updated = _customTrainings.value.filterNot { it.id == id }
+        _customTrainings.value = updated
+        val owner = currentUid ?: GUEST_ID
+        persistCustomTrainingsLocal(owner, updated)
+
+        val uid = currentUid ?: return
+        db?.collection("users")?.document(uid)
+            ?.collection("customTrainings")?.document(id)
+            ?.delete()
+            ?.addOnFailureListener { e -> Log.w(TAG, "Failed to delete custom training: ${e.message}") }
+    }
+
+    // ── Custom Plans CRUD ────────────────────────────────────────────────────
+    fun saveCustomPlan(plan: CustomPlan) {
+        val existingIdx = _customPlans.value.indexOfFirst { it.id == plan.id }
+        val updated = if (existingIdx >= 0) {
+            _customPlans.value.toMutableList().apply { set(existingIdx, plan) }
+        } else {
+            listOf(plan) + _customPlans.value
+        }
+        _customPlans.value = updated
+        val owner = currentUid ?: GUEST_ID
+        persistCustomPlansLocal(owner, updated)
+
+        val uid = currentUid ?: return
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "name" to plan.name,
+            "daysJson" to planDaysToJson(plan.days).toString(),
+            "completedDays" to plan.completedDays.sorted(),
+            "createdAtMs" to plan.createdAtMs
+        )
+        firestore.collection("users").document(uid)
+            .collection("customPlans").document(plan.id)
+            .set(payload)
+            .addOnFailureListener { e -> Log.w(TAG, "Failed to save custom plan: ${e.message}") }
+    }
+
+    fun deleteCustomPlan(id: String) {
+        val updated = _customPlans.value.filterNot { it.id == id }
+        _customPlans.value = updated
+        val owner = currentUid ?: GUEST_ID
+        persistCustomPlansLocal(owner, updated)
+
+        val uid = currentUid ?: return
+        db?.collection("users")?.document(uid)
+            ?.collection("customPlans")?.document(id)
+            ?.delete()
+            ?.addOnFailureListener { e -> Log.w(TAG, "Failed to delete custom plan: ${e.message}") }
+    }
+
+    fun markCustomPlanDayCompleted(planId: String, dayNumber: Int) {
+        val plan = _customPlans.value.firstOrNull { it.id == planId } ?: return
+        if (dayNumber in plan.completedDays) return
+        saveCustomPlan(plan.copy(completedDays = plan.completedDays + dayNumber))
+    }
+
+    fun resetCustomPlanProgress(planId: String) {
+        val plan = _customPlans.value.firstOrNull { it.id == planId } ?: return
+        if (plan.completedDays.isEmpty()) return
+        saveCustomPlan(plan.copy(completedDays = emptySet()))
     }
 
     /** Update the fighter's daily target punches, persisted locally and synced to Firestore. */
@@ -503,6 +663,131 @@ object TrainingRepository {
     private fun keyProgramPoints(uid: String)   = "program_points_$uid"
     private fun keyProgramLevel(uid: String)    = "program_selected_level_$uid"
     private fun keyProgramLastDate(uid: String) = "program_last_completed_date_$uid"
+    private fun keyCustomTrainings(uid: String) = "custom_trainings_json_$uid"
+    private fun keyCustomPlans(uid: String)     = "custom_plans_json_$uid"
+
+    private fun stepsToJson(steps: List<CustomTrainingStep>): JSONArray {
+        val arr = JSONArray()
+        steps.forEach { s ->
+            arr.put(JSONObject().apply {
+                put("punch", s.punchOptionKey)
+                put("reps", s.reps)
+            })
+        }
+        return arr
+    }
+
+    private fun parseStepsJson(json: String): List<CustomTrainingStep> = try {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            CustomTrainingStep(
+                punchOptionKey = o.optString("punch", "JAB"),
+                reps = o.optInt("reps", 15).coerceIn(5, 200)
+            )
+        }
+    } catch (_: Exception) { emptyList() }
+
+    private fun planDaysToJson(days: List<CustomPlanDay>): JSONArray {
+        val arr = JSONArray()
+        days.forEach { d ->
+            arr.put(JSONObject().apply {
+                put("day", d.dayNumber)
+                put("title", d.title)
+                put("steps", stepsToJson(d.steps))
+            })
+        }
+        return arr
+    }
+
+    private fun parsePlanDaysJson(json: String): List<CustomPlanDay> = try {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val stepsArr = o.optJSONArray("steps")
+            val steps = if (stepsArr != null) parseStepsJson(stepsArr.toString()) else emptyList()
+            CustomPlanDay(
+                dayNumber = o.optInt("day", i + 1),
+                title = o.optString("title", "Day ${i + 1}"),
+                steps = steps
+            )
+        }
+    } catch (_: Exception) { emptyList() }
+
+    private fun persistCustomTrainingsLocal(uid: String, items: List<CustomTraining>) {
+        if (!initialized) return
+        val arr = JSONArray()
+        items.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("name", t.name)
+                put("createdAtMs", t.createdAtMs)
+                put("steps", stepsToJson(t.steps))
+            })
+        }
+        prefs.edit { putString(keyCustomTrainings(uid), arr.toString()) }
+    }
+
+    private fun loadCustomTrainingsLocal(uid: String): List<CustomTraining> {
+        if (!initialized) return emptyList()
+        val json = prefs.getString(keyCustomTrainings(uid), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                val steps = o.optJSONArray("steps")?.let { parseStepsJson(it.toString()) } ?: emptyList()
+                if (steps.isEmpty()) return@mapNotNull null
+                CustomTraining(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    steps = steps,
+                    createdAtMs = o.optLong("createdAtMs", 0L)
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun persistCustomPlansLocal(uid: String, items: List<CustomPlan>) {
+        if (!initialized) return
+        val arr = JSONArray()
+        items.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id)
+                put("name", p.name)
+                put("createdAtMs", p.createdAtMs)
+                put("days", planDaysToJson(p.days))
+                val comp = JSONArray()
+                p.completedDays.sorted().forEach { comp.put(it) }
+                put("completedDays", comp)
+            })
+        }
+        prefs.edit { putString(keyCustomPlans(uid), arr.toString()) }
+    }
+
+    private fun loadCustomPlansLocal(uid: String): List<CustomPlan> {
+        if (!initialized) return emptyList()
+        val json = prefs.getString(keyCustomPlans(uid), null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                val days = o.optJSONArray("days")?.let { parsePlanDaysJson(it.toString()) } ?: emptyList()
+                if (days.isEmpty()) return@mapNotNull null
+                val compArr = o.optJSONArray("completedDays")
+                val comp = mutableSetOf<Int>()
+                if (compArr != null) {
+                    for (j in 0 until compArr.length()) comp.add(compArr.getInt(j))
+                }
+                CustomPlan(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    days = days,
+                    completedDays = comp,
+                    createdAtMs = o.optLong("createdAtMs", 0L)
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
 
     private fun persistProgramLocal(uid: String, program: ProgramProgress) {
         if (!initialized) return
