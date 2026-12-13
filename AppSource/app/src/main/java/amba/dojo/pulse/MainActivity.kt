@@ -224,7 +224,11 @@ class MainActivity : FragmentActivity() {
                                 DashboardPage(
                                     onNavigate = navigateTab,
                                     onStartTraining = { navController.navigate("training") },
-                                    onOpenWorkout = { id -> navController.navigate("workout/$id") }
+                                    onOpenWorkout = { id -> navController.navigate("workout/$id") },
+                                    onOpenProgram = { navController.navigate("daily_program") },
+                                    onStartProgramDay = { dayIndex -> navController.navigate("training/$dayIndex") },
+                                    onOpenDrillSetup = { categoryId -> navController.navigate("drill_setup/$categoryId") },
+                                    onOpenTutorial = { navController.navigate("tutorial") }
                                 )
                             }
                             composable("latihan") {
