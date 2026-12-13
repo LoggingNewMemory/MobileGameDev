@@ -14,19 +14,24 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +80,36 @@ fun DashboardPage(
     }
     val currentDayIndex = (program.day - 1).coerceIn(0, (weekRoutines.size - 1).coerceAtLeast(0))
     val todayRoutine = weekRoutines.getOrNull(currentDayIndex)
+    val completedToday = program.hasCompletedToday()
+    var showComeBackTomorrowDialog by remember { mutableStateOf(false) }
+
+    if (showComeBackTomorrowDialog) {
+        AlertDialog(
+            onDismissRequest = { showComeBackTomorrowDialog = false },
+            containerColor = Dojo.Surface,
+            titleContentColor = Dojo.Text,
+            textContentColor = Dojo.SecondaryText,
+            title = {
+                Text(
+                    "Come Back Tomorrow",
+                    fontFamily = Dojo.Mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    "You have enough, come back tomorrow",
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showComeBackTomorrowDialog = false }) {
+                    Text("OK", color = Dojo.CyanSoft, fontFamily = Dojo.Mono, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     Scaffold(
         containerColor = Dojo.Bg,
@@ -101,8 +136,15 @@ fun DashboardPage(
                 TodayProgramCard(
                     program = program,
                     routine = todayRoutine,
+                    completedToday = completedToday,
                     onOpenProgram = onOpenProgram,
-                    onStartDay = { onStartProgramDay(currentDayIndex) }
+                    onStartDay = {
+                        if (completedToday) {
+                            showComeBackTomorrowDialog = true
+                        } else {
+                            onStartProgramDay(currentDayIndex)
+                        }
+                    }
                 )
             }
 
@@ -265,6 +307,7 @@ private fun HeaderStatusPill(
 private fun TodayProgramCard(
     program: ProgramProgress,
     routine: TrainingExerciseRoutine,
+    completedToday: Boolean,
     onOpenProgram: () -> Unit,
     onStartDay: () -> Unit
 ) {
@@ -283,8 +326,8 @@ private fun TodayProgramCard(
                 bold = true
             )
             DojoTag(
-                text = "DAY ${program.day} OF ${ProgramProgress.DAYS}",
-                color = Dojo.CyanSoft
+                text = if (completedToday) "DONE TODAY" else "DAY ${program.day} OF ${ProgramProgress.DAYS}",
+                color = if (completedToday) Dojo.Emerald else Dojo.CyanSoft
             )
         }
 
@@ -366,18 +409,20 @@ private fun TodayProgramCard(
                 modifier = Modifier.weight(1f).height(42.dp),
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Dojo.Red)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (completedToday) Dojo.SurfaceAlt else Dojo.Red
+                )
             ) {
                 Icon(
-                    Icons.Default.PlayArrow,
+                    if (completedToday) Icons.Default.Lock else Icons.Default.PlayArrow,
                     contentDescription = null,
-                    tint = Dojo.OnPrimary,
+                    tint = if (completedToday) Dojo.Dim else Dojo.OnPrimary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "START DAY ${program.day}",
-                    color = Dojo.OnPrimary,
+                    if (completedToday) "DAY ${program.day} • TOMORROW" else "START DAY ${program.day}",
+                    color = if (completedToday) Dojo.Dim else Dojo.OnPrimary,
                     fontFamily = Dojo.Mono,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold

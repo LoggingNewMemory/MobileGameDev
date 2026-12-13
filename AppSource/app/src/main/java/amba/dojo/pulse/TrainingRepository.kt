@@ -203,12 +203,14 @@ object TrainingRepository {
                 val cloudXp = snap.getLong("programPoints")?.toInt()
                 val cloudSelectedLevel = snap.getLong("programSelectedLevel")?.toInt()
                     ?.takeIf { it in 1..ProgramProgress.MAX_LEVEL }
+                val cloudLastDate = snap.getString("programLastCompletedDate")
                 val current = _programProgress.value
                 val hasNewerRuns = cloudRuns != null && cloudXp != null && cloudRuns > current.sessions
                 val mergedProgram = ProgramProgress(
                     sessions = if (hasNewerRuns) cloudRuns!! else current.sessions,
                     points = if (hasNewerRuns) cloudXp!! else current.points,
-                    selectedLevel = cloudSelectedLevel ?: current.selectedLevel
+                    selectedLevel = cloudSelectedLevel ?: current.selectedLevel,
+                    lastCompletedDate = if (hasNewerRuns) cloudLastDate ?: current.lastCompletedDate else current.lastCompletedDate ?: cloudLastDate
                 )
                 if (mergedProgram != current) {
                     _programProgress.value = mergedProgram
@@ -307,7 +309,11 @@ object TrainingRepository {
         val newPoints = _points.value + earnedPoints
         _points.value = newPoints
 
-        val program = _programProgress.value.afterSession(telemetry.totalStrikes, earnedPoints)
+        val program = _programProgress.value.afterSession(
+            strikes = telemetry.totalStrikes,
+            earnedPoints = earnedPoints,
+            todayKey = ProgramProgress.currentDayKey()
+        )
         _programProgress.value = program
         persistProgramLocal(currentUid ?: GUEST_ID, program)
 
@@ -429,6 +435,7 @@ object TrainingRepository {
             "programPoints" to program.points
         )
         program.selectedLevel?.let { payload["programSelectedLevel"] = it }
+        program.lastCompletedDate?.let { payload["programLastCompletedDate"] = it }
         firestore.collection("users").document(uid)
             .set(payload, SetOptions.merge())
             .addOnFailureListener { e -> Log.w(TAG, "Failed to update program: ${e.message}") }
@@ -492,9 +499,10 @@ object TrainingRepository {
     private fun keyPoints(uid: String)   = "points_$uid"
     private fun keyVouchers(uid: String) = "vouchers_json_$uid"
     private fun keyGoal(uid: String)     = "goal_$uid"
-    private fun keyProgramRuns(uid: String)   = "program_sessions_$uid"
-    private fun keyProgramPoints(uid: String) = "program_points_$uid"
-    private fun keyProgramLevel(uid: String)  = "program_selected_level_$uid"
+    private fun keyProgramRuns(uid: String)     = "program_sessions_$uid"
+    private fun keyProgramPoints(uid: String)   = "program_points_$uid"
+    private fun keyProgramLevel(uid: String)    = "program_selected_level_$uid"
+    private fun keyProgramLastDate(uid: String) = "program_last_completed_date_$uid"
 
     private fun persistProgramLocal(uid: String, program: ProgramProgress) {
         if (!initialized) return
@@ -502,6 +510,11 @@ object TrainingRepository {
             putInt(keyProgramRuns(uid), program.sessions)
             putInt(keyProgramPoints(uid), program.points)
             putInt(keyProgramLevel(uid), program.selectedLevel ?: 0)
+            if (program.lastCompletedDate != null) {
+                putString(keyProgramLastDate(uid), program.lastCompletedDate)
+            } else {
+                remove(keyProgramLastDate(uid))
+            }
         }
     }
 
@@ -512,7 +525,8 @@ object TrainingRepository {
         return ProgramProgress(
             sessions = prefs.getInt(keyProgramRuns(uid), 0),
             points = prefs.getInt(keyProgramPoints(uid), 0),
-            selectedLevel = savedLevel
+            selectedLevel = savedLevel,
+            lastCompletedDate = prefs.getString(keyProgramLastDate(uid), null)
         )
     }
 

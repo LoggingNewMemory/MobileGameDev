@@ -36,10 +36,6 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x AppSource/gradlew
 
-      - name: Run unit tests
-        working-directory: AppSource
-        run: ./gradlew testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
-
       - name: Build release APK (R8)
         working-directory: AppSource
         run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"

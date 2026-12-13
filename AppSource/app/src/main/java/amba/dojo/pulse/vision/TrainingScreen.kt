@@ -92,9 +92,10 @@ fun TrainingScreen(
     }
     val currentRoutines by rememberUpdatedState(routines)
     val programDayOffset = if (customRoutine != null) 1 else 0
+    val firstLockedDayIdx = if (program.hasCompletedToday()) program.day - 1 else program.day
     fun isLockedProgramIndex(idx: Int): Boolean {
         val dayIdx = idx - programDayOffset
-        return dayIdx in program.day until ProgramProgress.DAYS
+        return dayIdx in firstLockedDayIdx until ProgramProgress.DAYS
     }
     var selectedRoutineIndex by remember {
         mutableIntStateOf(
@@ -102,7 +103,11 @@ fun TrainingScreen(
                 0
             } else {
                 val requested = (initialRoutineIndex ?: (program.day - 1)).coerceIn(0, routines.lastIndex)
-                if (requested in program.day until ProgramProgress.DAYS) program.day - 1 else requested
+                if (requested in firstLockedDayIdx until ProgramProgress.DAYS) {
+                    (firstLockedDayIdx - 1).coerceAtLeast(0)
+                } else {
+                    requested
+                }
             }
         )
     }

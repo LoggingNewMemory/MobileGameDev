@@ -26,11 +26,13 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -115,6 +117,8 @@ fun DailyProgramScreen(
 ) {
     val program by TrainingRepository.programProgress.collectAsState()
     var previewingNextWeek by remember { mutableStateOf(false) }
+    var showComeBackTomorrowDialog by remember { mutableStateOf(false) }
+    val completedToday = program.hasCompletedToday()
     val currentWeekRoutines = remember(program.level, program.week) {
         PresetExercises.dailyProgram(program.level, program.week)
     }
@@ -132,16 +136,45 @@ fun DailyProgramScreen(
         "${"%.2f".format(repMultiplier).trimEnd('0')}x reps"
     }
 
+    val ctaLocked = previewingNextWeek || completedToday
     val buttonContainerColor by animateColorAsState(
-        targetValue = if (previewingNextWeek) Dojo.SurfaceAlt else Dojo.Red,
+        targetValue = if (ctaLocked) Dojo.SurfaceAlt else Dojo.Red,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
         label = "ctaContainerColor"
     )
     val buttonContentColor by animateColorAsState(
-        targetValue = if (previewingNextWeek) Dojo.Dim else Color.White,
+        targetValue = if (ctaLocked) Dojo.Dim else Color.White,
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
         label = "ctaContentColor"
     )
+
+    if (showComeBackTomorrowDialog) {
+        AlertDialog(
+            onDismissRequest = { showComeBackTomorrowDialog = false },
+            containerColor = Dojo.Surface,
+            titleContentColor = Dojo.Text,
+            textContentColor = Dojo.SecondaryText,
+            title = {
+                Text(
+                    "Come Back Tomorrow",
+                    fontFamily = Dojo.Mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Text(
+                    "You have enough, come back tomorrow",
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showComeBackTomorrowDialog = false }) {
+                    Text("OK", color = Dojo.CyanSoft, fontFamily = Dojo.Mono, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     Scaffold(containerColor = Dojo.Bg) { innerPadding ->
         Column(
@@ -324,15 +357,20 @@ fun DailyProgramScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         weekRoutines.forEachIndexed { index, routine ->
                             val dayNumber = index + 1
-                            val isCurrent = !isPreview && dayNumber == program.day
+                            val isWaitingTomorrow = !isPreview && dayNumber == program.day && completedToday
+                            val isCurrent = !isPreview && dayNumber == program.day && !completedToday
                             val isCompletedInCycle = !isPreview && dayNumber < program.day
-                            val isLocked = isPreview || dayNumber > program.day
+                            val isLocked = isPreview || dayNumber > program.day || isWaitingTomorrow
                             ProgramDayCard(
                                 dayNumber = dayNumber,
                                 routine = routine,
                                 isCurrent = isCurrent,
                                 isCompleted = isCompletedInCycle,
                                 isLocked = isLocked,
+                                lockedLabel = if (isWaitingTomorrow) "TOMORROW" else "LOCKED",
+                                onLockedClick = if (!isPreview && completedToday && dayNumber >= program.day) {
+                                    { showComeBackTomorrowDialog = true }
+                                } else null,
                                 onClick = { if (!isLocked) onStartDay(index) }
                             )
                         }
@@ -342,7 +380,13 @@ fun DailyProgramScreen(
             }
 
             Button(
-                onClick = { onStartDay(currentDayIndex) },
+                onClick = {
+                    if (completedToday) {
+                        showComeBackTomorrowDialog = true
+                    } else {
+                        onStartDay(currentDayIndex)
+                    }
+                },
                 enabled = !previewingNextWeek,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,14 +411,18 @@ fun DailyProgramScreen(
                     val weekNum = if (isPreview) program.week + 1 else program.week
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (isPreview) Icons.Default.Lock else Icons.Default.PlayArrow,
+                            imageVector = if (isPreview || completedToday) Icons.Default.Lock else Icons.Default.PlayArrow,
                             contentDescription = null,
                             tint = buttonContentColor,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (isPreview) "PREVIEW ONLY • WEEK $weekNum" else "START DAY ${program.day}",
+                            when {
+                                isPreview -> "PREVIEW ONLY • WEEK $weekNum"
+                                completedToday -> "DAY ${program.day} • TOMORROW"
+                                else -> "START DAY ${program.day}"
+                            },
                             color = buttonContentColor,
                             fontFamily = Dojo.Mono,
                             fontSize = 13.sp,
@@ -424,6 +472,8 @@ private fun ProgramDayCard(
     isCurrent: Boolean,
     isCompleted: Boolean,
     isLocked: Boolean = false,
+    lockedLabel: String = "LOCKED",
+    onLockedClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -440,13 +490,19 @@ private fun ProgramDayCard(
         else -> Dojo.Border
     }
 
+    val clickModifier = when {
+        !isLocked -> Modifier.clickable { onClick() }
+        onLockedClick != null -> Modifier.clickable { onLockedClick() }
+        else -> Modifier
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(cardBg)
             .border(1.dp, cardBorder, shape)
-            .then(if (isLocked) Modifier else Modifier.clickable { onClick() })
+            .then(clickModifier)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -485,7 +541,7 @@ private fun ProgramDayCard(
                 if (isCurrent) {
                     DojoTag("TODAY", color = Dojo.CyanSoft)
                 } else if (isLocked) {
-                    DojoTag("LOCKED", color = Dojo.Dim)
+                    DojoTag(lockedLabel, color = Dojo.Dim)
                 }
             }
             Spacer(Modifier.height(3.dp))
