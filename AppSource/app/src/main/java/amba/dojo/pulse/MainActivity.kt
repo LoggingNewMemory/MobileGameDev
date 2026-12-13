@@ -48,6 +48,7 @@ import amba.dojo.pulse.ui.theme.DojoPulseTheme
 import amba.dojo.pulse.ui.theme.ThemeManager
 import amba.dojo.pulse.ui.theme.ArenasScreen
 import com.google.firebase.auth.FirebaseAuth
+import amba.dojo.pulse.game.ShadowKoGameScreen
 import amba.dojo.pulse.market.MarketScreen
 import amba.dojo.pulse.market.CartScreen
 import amba.dojo.pulse.market.CheckoutScreen
@@ -233,7 +234,8 @@ class MainActivity : FragmentActivity() {
                                     onStartProgramDay = { dayIndex -> navController.navigate("training/$dayIndex") },
                                     onOpenDrillSetup = { categoryId -> navController.navigate("drill_setup/$categoryId") },
                                     onOpenTutorial = { navController.navigate("tutorial") },
-                                    onOpenCustomStudio = { navController.navigate("custom_hub") }
+                                    onOpenCustomStudio = { navController.navigate("custom_hub") },
+                                    onOpenShadowGame = { navController.navigate("shadow_ko_game") }
                                 )
                             }
                             composable("latihan") {
@@ -395,6 +397,21 @@ class MainActivity : FragmentActivity() {
                                         navController.navigate("training")
                                     }
                                 )
+                            }
+                            composable("shadow_ko_game") {
+                                ShadowKoGameScreen(
+                                    onFinishGame = { telemetry ->
+                                        val durationSecs = ((System.currentTimeMillis() - trainingStartMs) / 1000).toInt()
+                                        if (telemetry.totalStrikes > 0) {
+                                            TrainingRepository.save(telemetry, durationSecs)
+                                        }
+                                        navController.popBackStack()
+                                    },
+                                    onNavigateBack = {
+                                        navController.popBackStack()
+                                    }
+                                )
+                                LaunchedEffect(Unit) { trainingStartMs = System.currentTimeMillis() }
                             }
                             composable("training") {
                                 amba.dojo.pulse.vision.TrainingScreen(

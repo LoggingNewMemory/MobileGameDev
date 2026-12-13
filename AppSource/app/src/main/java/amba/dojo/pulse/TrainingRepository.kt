@@ -128,6 +128,12 @@ object TrainingRepository {
     private val _customPlans = MutableStateFlow<List<CustomPlan>>(emptyList())
     val customPlans: StateFlow<List<CustomPlan>> = _customPlans.asStateFlow()
 
+    private val _arcadeBestScore = MutableStateFlow(0)
+    val arcadeBestScore: StateFlow<Int> = _arcadeBestScore.asStateFlow()
+
+    private val _arcadeBestRound = MutableStateFlow(0)
+    val arcadeBestRound: StateFlow<Int> = _arcadeBestRound.asStateFlow()
+
     // ── Init ─────────────────────────────────────────────────────────────────
     fun init(context: Context) {
         if (initialized) return
@@ -152,6 +158,8 @@ object TrainingRepository {
         _programProgress.value = loadProgramLocal(owner)
         _customTrainings.value = loadCustomTrainingsLocal(owner)
         _customPlans.value = loadCustomPlansLocal(owner)
+        _arcadeBestScore.value = if (initialized) prefs.getInt(keyArcadeBestScore(owner), 0) else 0
+        _arcadeBestRound.value = if (initialized) prefs.getInt(keyArcadeBestRound(owner), 0) else 0
 
         if (uid == null) {
             _sessions.value = emptyList()
@@ -495,6 +503,21 @@ object TrainingRepository {
         saveCustomPlan(plan.copy(completedDays = emptySet()))
     }
 
+    // ── Shadow KO Endless Arcade High Scores ─────────────────────────────────
+    fun recordArcadeResult(score: Int, roundReached: Int) {
+        val owner = currentUid ?: GUEST_ID
+        val newBestScore = maxOf(_arcadeBestScore.value, score)
+        val newBestRound = maxOf(_arcadeBestRound.value, roundReached)
+        _arcadeBestScore.value = newBestScore
+        _arcadeBestRound.value = newBestRound
+        if (initialized) {
+            prefs.edit {
+                putInt(keyArcadeBestScore(owner), newBestScore)
+                putInt(keyArcadeBestRound(owner), newBestRound)
+            }
+        }
+    }
+
     /** Update the fighter's daily target punches, persisted locally and synced to Firestore. */
     fun setDailyGoalPunches(goal: Int) {
         val safeGoal = goal.coerceIn(MIN_DAILY_GOAL_PUNCHES, MAX_DAILY_GOAL_PUNCHES)
@@ -665,6 +688,8 @@ object TrainingRepository {
     private fun keyProgramLastDate(uid: String) = "program_last_completed_date_$uid"
     private fun keyCustomTrainings(uid: String) = "custom_trainings_json_$uid"
     private fun keyCustomPlans(uid: String)     = "custom_plans_json_$uid"
+    private fun keyArcadeBestScore(uid: String) = "arcade_best_score_$uid"
+    private fun keyArcadeBestRound(uid: String) = "arcade_best_round_$uid"
 
     private fun stepsToJson(steps: List<CustomTrainingStep>): JSONArray {
         val arr = JSONArray()

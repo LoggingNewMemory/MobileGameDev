@@ -61,7 +61,8 @@ fun DashboardPage(
     onStartProgramDay: (Int) -> Unit = {},
     onOpenDrillSetup: (String) -> Unit = {},
     onOpenTutorial: () -> Unit = {},
-    onOpenCustomStudio: () -> Unit = {}
+    onOpenCustomStudio: () -> Unit = {},
+    onOpenShadowGame: () -> Unit = {}
 ) {
     val user = try { FirebaseAuth.getInstance().currentUser } catch (_: Exception) { null }
     val name = user?.displayName?.takeIf { it.isNotBlank() }?.substringBefore(' ')
@@ -74,6 +75,8 @@ fun DashboardPage(
     val program by TrainingRepository.programProgress.collectAsState()
     val customTrainings by TrainingRepository.customTrainings.collectAsState()
     val customPlans by TrainingRepository.customPlans.collectAsState()
+    val arcadeBestScore by TrainingRepository.arcadeBestScore.collectAsState()
+    val arcadeBestRound by TrainingRepository.arcadeBestRound.collectAsState()
 
     val stats = remember(sessions) { TrainingRepository.weeklyStats() }
     val todayPunches = remember(sessions) { TrainingRepository.todayPunches() }
@@ -216,6 +219,12 @@ fun DashboardPage(
                     letterSpacing = 1.sp
                 )
             }
+
+            ShadowKoGameCard(
+                bestScore = arcadeBestScore,
+                bestRound = arcadeBestRound,
+                onClick = onOpenShadowGame
+            )
             Spacer(Modifier.height(4.dp))
         }
     }
@@ -754,6 +763,49 @@ private fun DailyTargetCard(punches: Int, goal: Int) {
             )
             MonoLabel("$pct%", color = Dojo.Text, size = 10, bold = true)
         }
+    }
+}
+
+@Composable
+private fun ShadowKoGameCard(
+    bestScore: Int,
+    bestRound: Int,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Dojo.MagentaDeep)
+            .border(1.dp, Dojo.Magenta.copy(alpha = 0.55f), shape)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "ENDLESS PUNCH",
+                color = Dojo.Text,
+                fontFamily = Dojo.Mono,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Spacer(Modifier.height(3.dp))
+            val subtitle = if (bestRound > 0) {
+                "Fight virtual opponents • Best: R$bestRound (%,d pts)".format(bestScore)
+            } else {
+                "Punch endless virtual opponents • Weak spots & counters"
+            }
+            Text(subtitle, color = Dojo.SecondaryText, fontSize = 11.sp)
+        }
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = "Play Endless Punch",
+            tint = Dojo.Magenta,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
