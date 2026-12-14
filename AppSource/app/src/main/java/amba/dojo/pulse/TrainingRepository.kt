@@ -99,12 +99,23 @@ object TrainingRepository {
     private var customTrainingsListener: ListenerRegistration? = null
     private var customPlansListener: ListenerRegistration? = null
 
-    private val auth: FirebaseAuth? by lazy {
-        try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
-    }
-    private val db: FirebaseFirestore? by lazy {
-        try { FirebaseFirestore.getInstance() } catch (_: Exception) { null }
-    }
+    private val auth: FirebaseAuth?
+        get() = try {
+            FirebaseAuth.getInstance()
+        } catch (e: Exception) {
+            Log.e(TAG, "FirebaseAuth unavailable: ${e.message}", e)
+            null
+        }
+
+    private val db: FirebaseFirestore?
+        get() = try {
+            FirebaseFirestore.getInstance()
+        } catch (e: Exception) {
+            Log.e(TAG, "FirebaseFirestore unavailable: ${e.message}", e)
+            null
+        }
+
+    private fun activeUid(): String? = currentUid ?: auth?.currentUser?.uid
 
     // ── Reactive state ───────────────────────────────────────────────────────
     private val _sessions = MutableStateFlow<List<TrainingSession>>(emptyList())
@@ -196,30 +207,40 @@ object TrainingRepository {
         val firestore = db ?: return
         val userRef = firestore.collection("users").document(uid)
 
-        // Ensure user document exists without overwriting existing cloud points
+        // Ensure user document exists without overwriting existing cloud data
         userRef.get().addOnSuccessListener { snap ->
             if (!snap.exists()) {
-                val initialData = hashMapOf(
+                val prog = _programProgress.value
+                val initialData = hashMapOf<String, Any>(
                     "points" to _points.value,
                     "dailyGoalPunches" to _dailyGoalPunches.value,
+                    "programSessions" to prog.sessions,
+                    "programPoints" to prog.points,
+                    "arcadeBestScore" to _arcadeBestScore.value,
+                    "arcadeBestRound" to _arcadeBestRound.value,
                     "updatedAtMs" to System.currentTimeMillis()
                 )
+                prog.selectedLevel?.let { initialData["programSelectedLevel"] = it }
+                prog.lastCompletedDate?.let { initialData["programLastCompletedDate"] = it }
                 userRef.set(initialData, SetOptions.merge())
+                    .addOnFailureListener { e -> Log.e(TAG, "Failed to create initial user doc: ${e.message}", e) }
             }
         }.addOnFailureListener { e ->
-            Log.w(TAG, "Failed to check user doc: ${e.message}")
+            Log.e(TAG, "Failed to check user doc: ${e.message}", e)
         }
 
         userDocListener = userRef.addSnapshotListener { snap, err ->
             if (err != null) {
-                Log.w(TAG, "User doc listener error: ${err.message}")
+                Log.e(TAG, "User doc listener error: ${err.message}", err)
                 return@addSnapshotListener
             }
             if (snap != null && snap.exists()) {
                 val cloudPoints = snap.getLong("points")?.toInt()
                 if (cloudPoints != null) {
-                    _points.value = cloudPoints
-                    prefs.edit { putInt(keyPoints(uid), cloudPoints) }
+                    val mergedPoints = maxOf(cloudPoints, _points.value)
+                    _points.value = mergedPoints
+                    prefs.edit { putInt(keyPoints(uid), mergedPoints) }
+                    if (mergedPoints > cloudPoints) updateCloudPoints(uid, mergedPoints)
                 }
                 val cloudGoal = snap.getLong("dailyGoalPunches")?.toInt()
                 if (cloudGoal != null && cloudGoal > 0) {
@@ -242,6 +263,25 @@ object TrainingRepository {
                 if (mergedProgram != current) {
                     _programProgress.value = mergedProgram
                     persistProgramLocal(uid, mergedProgram)
+                }
+                if (current.sessions > (cloudRuns ?: 0)) {
+                    updateCloudProgram(uid, mergedProgram)
+                }
+
+                val cloudBestScore = snap.getLong("arcadeBestScore")?.toInt() ?: 0
+                val cloudBestRound = snap.getLong("arcadeBestRound")?.toInt() ?: 0
+                val mergedBestScore = maxOf(cloudBestScore, _arcadeBestScore.value)
+                val mergedBestRound = maxOf(cloudBestRound, _arcadeBestRound.value)
+                if (mergedBestScore != _arcadeBestScore.value || mergedBestRound != _arcadeBestRound.value) {
+                    _arcadeBestScore.value = mergedBestScore
+                    _arcadeBestRound.value = mergedBestRound
+                    prefs.edit {
+                        putInt(keyArcadeBestScore(uid), mergedBestScore)
+                        putInt(keyArcadeBestRound(uid), mergedBestRound)
+                    }
+                }
+                if (mergedBestScore > cloudBestScore || mergedBestRound > cloudBestRound) {
+                    updateCloudArcade(uid, mergedBestScore, mergedBestRound)
                 }
             }
         }
@@ -319,7 +359,7 @@ object TrainingRepository {
             .orderBy("createdAtMs", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
-                    Log.w(TAG, "CustomTrainings listener error: ${err.message}")
+                    Log.e(TAG, "CustomTrainings listener error: ${err.message}", err)
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
@@ -335,15 +375,22 @@ object TrainingRepository {
                         createdAtMs = doc.getLong("createdAtMs") ?: 0L
                     )
                 }
-                _customTrainings.value = cloudList
-                persistCustomTrainingsLocal(uid, cloudList)
+                val cloudIds = cloudList.map { it.id }.toSet()
+                val unsyncedLocal = _customTrainings.value.filter { it.id !in cloudIds }
+                unsyncedLocal.forEach { uploadCustomTraining(uid, it) }
+
+                val merged = (cloudList + unsyncedLocal)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.createdAtMs }
+                _customTrainings.value = merged
+                persistCustomTrainingsLocal(uid, merged)
             }
 
         customPlansListener = userRef.collection("customPlans")
             .orderBy("createdAtMs", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
-                    Log.w(TAG, "CustomPlans listener error: ${err.message}")
+                    Log.e(TAG, "CustomPlans listener error: ${err.message}", err)
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
@@ -363,8 +410,15 @@ object TrainingRepository {
                         createdAtMs = doc.getLong("createdAtMs") ?: 0L
                     )
                 }
-                _customPlans.value = cloudList
-                persistCustomPlansLocal(uid, cloudList)
+                val cloudIds = cloudList.map { it.id }.toSet()
+                val unsyncedLocal = _customPlans.value.filter { it.id !in cloudIds }
+                unsyncedLocal.forEach { uploadCustomPlan(uid, it) }
+
+                val merged = (cloudList + unsyncedLocal)
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.createdAtMs }
+                _customPlans.value = merged
+                persistCustomPlansLocal(uid, merged)
             }
     }
 
@@ -396,7 +450,7 @@ object TrainingRepository {
         _programProgress.value = program
         persistProgramLocal(currentUid ?: GUEST_ID, program)
 
-        val uid = currentUid ?: return
+        val uid = activeUid() ?: return
         persistSessionsLocal(uid, updated)
         prefs.edit { putInt(keyPoints(uid), newPoints) }
 
@@ -409,8 +463,8 @@ object TrainingRepository {
     fun setProgramLevel(level: Int) {
         val updated = _programProgress.value.withLevel(level)
         _programProgress.value = updated
-        persistProgramLocal(currentUid ?: GUEST_ID, updated)
-        val uid = currentUid ?: return
+        persistProgramLocal(activeUid() ?: GUEST_ID, updated)
+        val uid = activeUid() ?: return
         updateCloudProgram(uid, updated)
     }
 
@@ -423,10 +477,14 @@ object TrainingRepository {
             listOf(training) + _customTrainings.value
         }
         _customTrainings.value = updated
-        val owner = currentUid ?: GUEST_ID
+        val owner = activeUid() ?: GUEST_ID
         persistCustomTrainingsLocal(owner, updated)
 
-        val uid = currentUid ?: return
+        val uid = activeUid() ?: return
+        uploadCustomTraining(uid, training)
+    }
+
+    private fun uploadCustomTraining(uid: String, training: CustomTraining) {
         val firestore = db ?: return
         val payload = hashMapOf(
             "name" to training.name,
@@ -436,20 +494,20 @@ object TrainingRepository {
         firestore.collection("users").document(uid)
             .collection("customTrainings").document(training.id)
             .set(payload)
-            .addOnFailureListener { e -> Log.w(TAG, "Failed to save custom training: ${e.message}") }
+            .addOnFailureListener { e -> Log.e(TAG, "Failed to save custom training: ${e.message}", e) }
     }
 
     fun deleteCustomTraining(id: String) {
         val updated = _customTrainings.value.filterNot { it.id == id }
         _customTrainings.value = updated
-        val owner = currentUid ?: GUEST_ID
+        val owner = activeUid() ?: GUEST_ID
         persistCustomTrainingsLocal(owner, updated)
 
-        val uid = currentUid ?: return
+        val uid = activeUid() ?: return
         db?.collection("users")?.document(uid)
             ?.collection("customTrainings")?.document(id)
             ?.delete()
-            ?.addOnFailureListener { e -> Log.w(TAG, "Failed to delete custom training: ${e.message}") }
+            ?.addOnFailureListener { e -> Log.e(TAG, "Failed to delete custom training: ${e.message}", e) }
     }
 
     // ── Custom Plans CRUD ────────────────────────────────────────────────────
@@ -461,10 +519,14 @@ object TrainingRepository {
             listOf(plan) + _customPlans.value
         }
         _customPlans.value = updated
-        val owner = currentUid ?: GUEST_ID
+        val owner = activeUid() ?: GUEST_ID
         persistCustomPlansLocal(owner, updated)
 
-        val uid = currentUid ?: return
+        val uid = activeUid() ?: return
+        uploadCustomPlan(uid, plan)
+    }
+
+    private fun uploadCustomPlan(uid: String, plan: CustomPlan) {
         val firestore = db ?: return
         val payload = hashMapOf(
             "name" to plan.name,
@@ -475,20 +537,20 @@ object TrainingRepository {
         firestore.collection("users").document(uid)
             .collection("customPlans").document(plan.id)
             .set(payload)
-            .addOnFailureListener { e -> Log.w(TAG, "Failed to save custom plan: ${e.message}") }
+            .addOnFailureListener { e -> Log.e(TAG, "Failed to save custom plan: ${e.message}", e) }
     }
 
     fun deleteCustomPlan(id: String) {
         val updated = _customPlans.value.filterNot { it.id == id }
         _customPlans.value = updated
-        val owner = currentUid ?: GUEST_ID
+        val owner = activeUid() ?: GUEST_ID
         persistCustomPlansLocal(owner, updated)
 
-        val uid = currentUid ?: return
+        val uid = activeUid() ?: return
         db?.collection("users")?.document(uid)
             ?.collection("customPlans")?.document(id)
             ?.delete()
-            ?.addOnFailureListener { e -> Log.w(TAG, "Failed to delete custom plan: ${e.message}") }
+            ?.addOnFailureListener { e -> Log.e(TAG, "Failed to delete custom plan: ${e.message}", e) }
     }
 
     fun markCustomPlanDayCompleted(planId: String, dayNumber: Int) {
@@ -503,11 +565,12 @@ object TrainingRepository {
         saveCustomPlan(plan.copy(completedDays = emptySet()))
     }
 
-    // ── Shadow KO Endless Arcade High Scores ─────────────────────────────────
+    // ── Endless Punch Arcade High Scores ─────────────────────────────────────
     fun recordArcadeResult(score: Int, roundReached: Int) {
-        val owner = currentUid ?: GUEST_ID
+        val owner = activeUid() ?: GUEST_ID
         val newBestScore = maxOf(_arcadeBestScore.value, score)
         val newBestRound = maxOf(_arcadeBestRound.value, roundReached)
+        val changed = newBestScore != _arcadeBestScore.value || newBestRound != _arcadeBestRound.value
         _arcadeBestScore.value = newBestScore
         _arcadeBestRound.value = newBestRound
         if (initialized) {
@@ -516,6 +579,22 @@ object TrainingRepository {
                 putInt(keyArcadeBestRound(owner), newBestRound)
             }
         }
+        val uid = activeUid() ?: return
+        if (changed) {
+            updateCloudArcade(uid, newBestScore, newBestRound)
+        }
+    }
+
+    private fun updateCloudArcade(uid: String, bestScore: Int, bestRound: Int) {
+        val firestore = db ?: return
+        val payload = hashMapOf(
+            "arcadeBestScore" to bestScore,
+            "arcadeBestRound" to bestRound,
+            "updatedAtMs" to System.currentTimeMillis()
+        )
+        firestore.collection("users").document(uid)
+            .set(payload, SetOptions.merge())
+            .addOnFailureListener { e -> Log.e(TAG, "Failed to update arcade records: ${e.message}", e) }
     }
 
     /** Update the fighter's daily target punches, persisted locally and synced to Firestore. */

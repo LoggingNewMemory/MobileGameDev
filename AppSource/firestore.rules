@@ -7,11 +7,14 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    // Per-user profile & points document
+    // Per-user profile, points, goals, 7-day program progress, and arcade records
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow create, update: if isOwner(userId)
-        && (!('points' in request.resource.data) || (request.resource.data.points is int && request.resource.data.points >= 0));
+        && (!('points' in request.resource.data) || (request.resource.data.points is int && request.resource.data.points >= 0))
+        && (!('dailyGoalPunches' in request.resource.data) || (request.resource.data.dailyGoalPunches is int && request.resource.data.dailyGoalPunches > 0))
+        && (!('arcadeBestScore' in request.resource.data) || (request.resource.data.arcadeBestScore is int && request.resource.data.arcadeBestScore >= 0))
+        && (!('arcadeBestRound' in request.resource.data) || (request.resource.data.arcadeBestRound is int && request.resource.data.arcadeBestRound >= 0));
       allow delete: if false;
 
       // Training sessions subcollection
@@ -36,6 +39,27 @@ service cloud.firestore {
           && request.resource.data.code is string
           && request.resource.data.title is string
           && request.resource.data.used is bool;
+        allow delete: if isOwner(userId);
+      }
+
+      // User-created custom trainings
+      match /customTrainings/{trainingId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.name is string
+          && request.resource.data.stepsJson is string
+          && request.resource.data.createdAtMs is int;
+        allow delete: if isOwner(userId);
+      }
+
+      // User-created multi-day custom plans
+      match /customPlans/{planId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.name is string
+          && request.resource.data.daysJson is string
+          && request.resource.data.completedDays is list
+          && request.resource.data.createdAtMs is int;
         allow delete: if isOwner(userId);
       }
     }
