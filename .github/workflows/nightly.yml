@@ -36,9 +36,22 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x AppSource/gradlew
 
-      - name: Build release APK (R8)
+      - name: Build release APKs (R8)
         working-directory: AppSource
-        run: ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+        run: |
+          MAIN_ACTIVITY="app/src/main/java/amba/dojo/pulse/MainActivity.kt"
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          mkdir -p ../dist
+
+          # First APK: hideFrontendOnlyUi get() = MODE_AMBA_PRABS == 1
+          sed -i -E 's/MODE_AMBA_PRABS == [01]/MODE_AMBA_PRABS == 1/' "$MAIN_ACTIVITY"
+          ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+          cp "$UNSIGNED_APK" ../dist/DojoPulse-Normal.apk
+
+          # Second APK: hideFrontendOnlyUi get() = MODE_AMBA_PRABS == 0
+          sed -i -E 's/MODE_AMBA_PRABS == [01]/MODE_AMBA_PRABS == 0/' "$MAIN_ACTIVITY"
+          ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+          cp "$UNSIGNED_APK" ../dist/DojoPulse-Venture.apk
 
       - name: Prepare release metadata
         id: meta
@@ -49,27 +62,28 @@ jobs:
           echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "msg=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "apk_path=AppSource/app/build/outputs/apk/release/DojoPulse-${TAG}.apk" >> "$GITHUB_OUTPUT"
 
-      - name: Sign Release APK
+      - name: Sign Release APKs
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          OUTPUT_APK: ${{ steps.meta.outputs.apk_path }}
         run: |
-          UNSIGNED_APK="AppSource/app/build/outputs/apk/release/app-release-unsigned.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
 
           echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
-          "$APKSIGNER" sign \
-            --ks release.keystore \
-            --ks-pass "env:KEYSTORE_PASSWORD" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --key-pass "env:KEY_PASSWORD" \
-            --out "$OUTPUT_APK" \
-            "$UNSIGNED_APK"
+          for APK_NAME in DojoPulse-Normal.apk DojoPulse-Venture.apk; do
+            mv "dist/$APK_NAME" "dist/$APK_NAME.unsigned"
+            "$APKSIGNER" sign \
+              --ks release.keystore \
+              --ks-pass "env:KEYSTORE_PASSWORD" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "env:KEY_PASSWORD" \
+              --out "dist/$APK_NAME" \
+              "dist/$APK_NAME.unsigned"
+            rm "dist/$APK_NAME.unsigned"
+          done
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -80,4 +94,6 @@ jobs:
           make_latest: 'true'
           generate_release_notes: true
           body: "**Commit**: [`${{ steps.meta.outputs.short_sha }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }}) — ${{ steps.meta.outputs.msg }}"
-          files: ${{ steps.meta.outputs.apk_path }}
+          files: |
+            dist/DojoPulse-Normal.apk
+            dist/DojoPulse-Venture.apk
