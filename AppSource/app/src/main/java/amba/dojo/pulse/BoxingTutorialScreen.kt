@@ -85,39 +85,6 @@ fun BoxingTutorialScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = backgroundColor)
             )
         },
-        bottomBar = {
-            Surface(
-                color = surfaceColor,
-                border = BorderStroke(1.dp, Dojo.Border),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-            ) {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    Button(
-                        onClick = onStartDrill,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentPrimary,
-                            contentColor = Dojo.OnPrimary
-                        )
-                    ) {
-                        Icon(Icons.Default.Videocam, contentDescription = null, tint = Dojo.OnPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            "START TRAINING WITH CAMERA",
-                            color = Dojo.OnPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-            }
-        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
